@@ -47,6 +47,13 @@ void des_ui_mods_early(void);
  * found the mods. A build without the UI has 0. */
 unsigned long long des_ui_mods_largest_load(char* which, unsigned n);
 
+/* Mod textures bigger than the disc's (mods_split.cpp, docs/184 stage 3a): the
+ * game gets stand-ins at the disc's size, ahead of the mods in PS3_VFS_MODS,
+ * and RSX_TEXTURE_PACK names the store of the full ones the renderer draws.
+ * For des_vram.cpp, after des_ui_mods_early. A build without the UI does
+ * nothing. */
+void des_ui_mods_split(void);
+
 /* Setup's screens alone (ps3_title_window_only_init), in place of
  * des_ui_early_init: settings.ini, the overlay and setup's start screen, whose
  * Play starts the game in a new process of this program and closes this one. */
