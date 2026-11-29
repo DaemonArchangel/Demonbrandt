@@ -53,6 +53,11 @@ void des_ui_mods_merge(void);
  * found the mods. A build without the UI has 0. */
 unsigned long long des_ui_mods_largest_load(char* which, unsigned n);
 
+/* What the plugin loader (des_plugins.cpp) made of a plugin in DES_PLUGINS, by
+ * its path there: why = "" when it loaded, else why not in the player's words.
+ * The Mods screens show it on the plugin's row (mods.cpp). */
+void des_ui_plugin_result(const char* path, const char* why);
+
 /* Mod textures bigger than the disc's (mods_split.cpp, docs/184 stage 3a): the
  * game gets stand-ins at the disc's size, ahead of the mods in PS3_VFS_MODS,
  * and RSX_TEXTURE_PACK names the store of the full ones the renderer draws.

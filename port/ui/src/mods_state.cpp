@@ -28,8 +28,11 @@ bool sListed = false;
 std::vector<std::string> sPluginsWaiting;
 unsigned sConsentChanges = 0;
 
+// (One the loader tried and couldn't load waits for nothing: a restart loads the same file the same way, and a changed
+// file asks again.)
 bool plugin_waits(const mods::Plugin& p) {
-    return p.there && (p.consent == mods::Consent::Allowed) != p.loaded;
+    const bool tried = p.loaded || !p.notLoaded.empty();
+    return p.there && (p.consent == mods::Consent::Allowed ? !tried : p.loaded);
 }
 
 void note_plugins_waiting(const std::vector<mods::Plugin>& plugins) {
@@ -297,6 +300,7 @@ std::string ModsState::plugin_line(std::size_t j) const {
     if (j >= plugins.size()) return "";
     const mods::Plugin& p = plugins[j];
     if (!p.there) return "The file isn't there.";
+    if (p.consent == mods::Consent::Allowed && !p.notLoaded.empty()) return "Allowed, but it didn't load: " + p.notLoaded + ".";
     if (p.consent == mods::Consent::Allowed)
         return p.loaded ? "Allowed and running. Online play is off while it's on." : "Allowed. It loads after a restart.";
     if (p.loaded) return "No longer allowed. It goes after a restart.";
@@ -309,6 +313,9 @@ std::string ModsState::plugin_note(std::size_t j) const {
     const mods::Plugin& p = plugins[j];
     if (!p.there)   // (the path is in the log: a long one runs out of the summary's box)
         return "The mod profile lists this file, and it isn't there. Check its path in the profile.";
+    if (p.consent == mods::Consent::Allowed && !p.notLoaded.empty())
+        return "You allowed this file, but the game couldn't load it: " + p.notLoaded +
+               ". Check that it's a plugin made for this game and for this PC. Select it to stop allowing it.";
     if (p.consent == mods::Consent::Allowed)
         return "You allowed this file. If it changes, the game asks again. Select it to stop allowing it.";
     return plugin_warning(p);

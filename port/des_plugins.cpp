@@ -140,8 +140,10 @@ std::vector<std::string> split(const char* list)
     return out;
 }
 
-/* Loads one plugin and runs its init; false (and unloaded) when either fails. */
-bool load(const std::string& path)
+extern "C" void des_ui_plugin_result(const char* path, const char* why);   /* des_ui.h: for the Mods screens */
+
+/* Loads one plugin and runs its init; false (and unloaded) when either fails, with why in the player's words. */
+bool load(const std::string& path, std::string* why)
 {
 #ifdef _WIN32
     const int wn = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
@@ -151,20 +153,27 @@ bool load(const std::string& path)
         if (c == L'/') c = L'\\';
     HMODULE m = LoadLibraryExW(w.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if (!m) {
-        std::fprintf(stderr, "[plugin] %s: can't be loaded (Windows error %lu)\n", path.c_str(), GetLastError());
+        const unsigned long e = GetLastError();
+        std::fprintf(stderr, "[plugin] %s: can't be loaded (Windows error %lu)\n", path.c_str(), e);
+        *why = e == ERROR_BAD_EXE_FORMAT ? "it isn't a program for this PC (Windows error 193)"
+             : e == ERROR_MOD_NOT_FOUND  ? "a file it needs isn't there (Windows error 126)"
+                                         : "Windows can't load it (error " + std::to_string(e) + ")";
         return false;
     }
     auto init = reinterpret_cast<des_plugin_init_fn>(reinterpret_cast<void*>(GetProcAddress(m, "des_plugin_init")));
 #else
     void* m = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!m) {
-        std::fprintf(stderr, "[plugin] %s: can't be loaded (%s)\n", path.c_str(), dlerror());
+        const char* e = dlerror();
+        std::fprintf(stderr, "[plugin] %s: can't be loaded (%s)\n", path.c_str(), e ? e : "?");
+        *why = std::string("it can't be loaded (") + (e ? e : "?") + ")";
         return false;
     }
     auto init = reinterpret_cast<des_plugin_init_fn>(dlsym(m, "des_plugin_init"));
 #endif
     if (!init) {
         std::fprintf(stderr, "[plugin] %s: has no des_plugin_init, so it isn't a plugin for this game\n", path.c_str());
+        *why = "it isn't a plugin for this game";
 #ifdef _WIN32
         FreeLibrary(m);
 #else
@@ -176,6 +185,7 @@ bool load(const std::string& path)
     if (r != 0) {
         /* (its hooks stay: a plugin that hooked and then failed must undo them itself before it returns) */
         std::fprintf(stderr, "[plugin] %s: its init returned %d, so it is not used\n", path.c_str(), r);
+        *why = "it stopped at its start (" + std::to_string(r) + ")";
         return false;
     }
     std::fprintf(stderr, "[plugin] %s: loaded\n", path.c_str());
@@ -191,6 +201,7 @@ extern "C" void des_plugins_init(void)
     if (!list || !*list) return;
 #if !DES_PLUGINS_HOOKS
     std::fprintf(stderr, "[plugin] DES_PLUGINS is set, but this build has no plugin support: none loaded\n");
+    for (const std::string& p : split(list)) des_ui_plugin_result(p.c_str(), "this version of the game has no plugin support");
     return;
 #else
     s_api.version = DES_PLUGIN_API_VERSION;
@@ -205,7 +216,12 @@ extern "C" void des_plugins_init(void)
     s_api.fpr = api_fpr;
     s_api.on_frame = api_on_frame;
     int n = 0;
-    for (const std::string& p : split(list)) n += load(p);
+    for (const std::string& p : split(list)) {
+        std::string why;
+        const bool ok = load(p, &why);
+        n += ok;
+        des_ui_plugin_result(p.c_str(), ok ? "" : why.c_str());
+    }
     std::fprintf(stderr, "[plugin] %d plugin%s loaded, for %s\n", n, n == 1 ? "" : "s", s_api.disc);
 #endif
 }

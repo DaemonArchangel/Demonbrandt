@@ -209,7 +209,8 @@ struct Plugin {
     std::string sum;   // its SHA-256 now, "" when it isn't there
     bool there = false;
     Consent consent = Consent::NotAllowed;
-    bool loaded = false;  // this session loaded it (apply set DES_PLUGINS with it)
+    bool loaded = false;    // this session loaded it (apply set DES_PLUGINS with it, and the loader took it)
+    std::string notLoaded;  // apply set it, and the loader didn't take it: why, in the player's words
 };
 std::filesystem::path plugins_allowed_file(const std::filesystem::path& dataDir);
 // What the allowed list says of a file with that sum and file name.
