@@ -14,7 +14,9 @@
  *
  * The game's memory window. The game asks the OS for 15 blocks at boot, its heaps among them, from ps3recomp's
  * sys_memory window: 256 MB from 0x40000000, as on a PS3. With mods it is 511 MB from 0x30100000 (PS3_SYSMEM_MB,
- * where RPCS3 puts these blocks too), so the heaps can be bigger.
+ * where RPCS3 puts these blocks too), so the heaps can be bigger, and a second range of 608 MB from 0x5A000000
+ * (PS3_SYSMEM_HIGH_MB, ps3recomp's vm.h; docs/187 stage 2c) for a block that no longer fits below: the blocks go to
+ * the first range while they fit, so a game with mods that fit there keeps its layout.
  *
  * The heaps. Every MemMan heap's size is a constant in its creator, three `lis` (docs/59 1.1): the size it takes
  * from the window (r3), its arena's (r5), and the range the memory manager records (r5). des_heap_size gives the
@@ -26,8 +28,8 @@
  * (docs/59 1.5). A mod's texture file four times the size of the disc's doesn't fit, and the loader waits for room
  * forever: the loading screen never ends. des_coreres_size gives its three sizes one bigger size. It must hold the
  * largest file unpacked, plus a little (measured: a 35.3 MB file loads with 40 MB, not with 32), so with mods it is
- * 64 MB, or the mods' largest file (mods.cpp) plus 8 MB when that is more. It takes what the window has left after
- * the other blocks.
+ * 64 MB, or the mods' largest file (mods.cpp) plus 8 MB when that is more. It takes what the window's first range
+ * has left after the other blocks, or the whole second range when it needs more: up to 608 MB.
  *
  * The sound engine's limits. Its settings are text inside the program (US 0x016DB448; the disc's
  * magicorchestra2.ini is never opened): 400 cues, 30 bank sets and 400 emitters at once. With mods they are doubled,
@@ -41,10 +43,11 @@
  * Knobs:
  *   DES_VRAM_MB=<256-512>       video memory of that size, with or without mods (256 keeps a PS3's, for comparisons)
  *   DES_SYSMEM_MB=<256-511>     the game's memory window of that size, with or without mods (256 keeps a PS3's)
+ *   DES_SYSMEM_HIGH_MB=<0-608>  its second range of that size, with or without mods (0: none, as without mods)
  *   DES_MODS_HEAPS=0            the game's own heap sizes with mods on (the window and CORERES still grow)
  *   DES_CORERES_MB=<12-...>     the file loader's heap of that size, with or without mods (12 keeps the game's)
  *   DES_MODS_SOUND=0            the sound engine's own limits with mods on
- *   PS3_LOCAL_MB, PS3_SYSMEM_MB the runtime's own knobs; when set, they are kept as they are
+ *   PS3_LOCAL_MB, PS3_SYSMEM_MB, PS3_SYSMEM_HIGH_MB  the runtime's own knobs; when set, they are kept as they are
  */
 #include "ps3emu/ppu_lift.h"   /* ppu_context, vm_read8, vm_write8 */
 #include "des_region.h"         /* DES_AT: the running disc's addresses */
@@ -57,6 +60,7 @@
 
 extern "C" uint32_t vm_rsx_local_size(void);   /* ps3recomp runtime/memory/vm.h */
 extern "C" uint32_t vm_sysmem_size(void);      /* ps3recomp runtime/memory/vm.h: the sys_memory window */
+extern "C" uint32_t vm_sysmem_high_size(void); /* ps3recomp runtime/memory/vm.h: its second range */
 extern "C" void ps3_setenv(const char* name, const char* value);   /* boot_main.cpp */
 extern "C" void des_ui_mods_early(void);   /* des_ui.h: the mods in use, found now (PS3_VFS_MODS) */
 extern "C" void des_ui_mods_split(void);   /* des_ui.h: stand-ins for mod textures bigger than the disc's */
@@ -70,6 +74,7 @@ namespace {
 
 constexpr unsigned kModsVramMB = 512;   /* the most the fragment program command reaches; RAM only as it is used */
 constexpr unsigned kModsSysmemMB = 511;  /* from 0x30100000, right above libsre (ps3recomp vm.h) */
+constexpr unsigned kSysmemHighMB = 608;  /* the second range: 0x5A000000 up to 0x80000000 (ps3recomp vm.h) */
 constexpr unsigned kModsCoreresMB = 64;  /* the file loader's heap with mods: at least this */
 constexpr unsigned kCoreresSpareMB = 8;  /* beside the mods' largest file */
 constexpr uint32_t kHeapLess = 8u << 20;   /* LOCAL is local memory less 8 MB, as on a PS3 */
@@ -109,12 +114,15 @@ uint32_t heaps_growth()
     return g;
 }
 
-/* The most the file loader's heap can be: what the window has left after the game's other blocks. */
+/* The most the file loader's heap can be: what the window's first range has left after the game's other blocks, or
+ * its second range when that is more (one block is in one range: vm_sysmem_take). The other blocks stay in the first
+ * range when CORERES goes to the second; when it takes the first range's room, they go to the second. */
 uint32_t coreres_most()
 {
     const uint32_t others = kOtherBlocks + (s_heaps ? heaps_growth() : 0) + kWindowSlack;
     const uint32_t window = vm_sysmem_size();
-    const uint32_t room = window > others ? window - others : 0;
+    uint32_t room = window > others ? window - others : 0;
+    if (const uint32_t high = vm_sysmem_high_size(); high > room) room = high;
     return room > kCoreresGame ? room & ~0xFFFFFu : kCoreresGame;
 }
 
@@ -198,6 +206,18 @@ extern "C" void des_vram_choose(void)
         set_unless_given("PS3_SYSMEM_MB", kModsSysmemMB, "the game's memory window");
         std::fprintf(stderr, "[des] the game's memory window: %u MB, for the mods (DES_SYSMEM_MB=256 keeps a PS3's)\n",
                      kModsSysmemMB);
+    }
+
+    const char* high = std::getenv("DES_SYSMEM_HIGH_MB");
+    if (high && *high && std::strcmp(high, "0") == 0) {
+        std::fprintf(stderr, "[des] the game's memory window: no second range (DES_SYSMEM_HIGH_MB=0)\n");
+    } else if (const unsigned mb = high && *high ? mb_knob("DES_SYSMEM_HIGH_MB", high, 1, kSysmemHighMB) : 0) {
+        set_unless_given("PS3_SYSMEM_HIGH_MB", mb, "the memory window's second range");
+        std::fprintf(stderr, "[des] the game's memory window, second range: %u MB (DES_SYSMEM_HIGH_MB)\n", mb);
+    } else if (modded) {
+        set_unless_given("PS3_SYSMEM_HIGH_MB", kSysmemHighMB, "the memory window's second range");
+        std::fprintf(stderr, "[des] the game's memory window, second range: %u MB, for a block too big for the first "
+                     "(DES_SYSMEM_HIGH_MB=0: none)\n", kSysmemHighMB);
     }
 
     const char* heaps = std::getenv("DES_MODS_HEAPS");

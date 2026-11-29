@@ -11,11 +11,16 @@
  * walker ran off the end into uninitialized memory and span forever. This
  * version reclaims + coalesces on free, so the working set stays bounded.
  *
- * Region: 0x60000000..0xC0000000 (1.5 GB), demand-paged by the flat VM. Chosen
+ * Region: 0x21000000..0x30000000 (240 MB), demand-paged by the flat VM. Chosen
  * to NOT collide with: the game image (<0x1850000), TLS (0x10F00000), the lv2
- * mmapper (0x11000000+), sys_memory_allocate HLE (0x40000000-0x50000000), or
- * thread stacks (0xD0000000+). Metadata is host-side (no in-band headers), so
- * the game can never corrupt it and there's no header/alignment interference.
+ * mmapper (0x11000000 up to the HLE window), the HLE window (0x20000000, 32 KB),
+ * libsre (0x30000000), the sys_memory window (from 0x30100000 below 0x50000000,
+ * and its second range from 0x5A000000 with mods: ps3recomp vm.h), or RSX local
+ * memory and the thread stacks above. It used to be 0x60000000 up to RSX local
+ * memory (1.5 GB), where the window's second range now goes; the game's malloc
+ * family peaks at 0.2 MB (docs/59 1.5), so 240 MB is about 1,200 times that.
+ * Metadata is host-side (no in-band headers), so the game can never corrupt it
+ * and there's no header/alignment interference.
  */
 #include "ps3emu/ppu_lift.h"   /* ppu_context */
 #include <cstdint>
@@ -27,13 +32,11 @@
 #include <utility>
 
 extern "C" uint8_t* vm_base; /* host base of the flat guest address space */
-extern "C" uint32_t vm_rsx_local_base(void);   /* ps3recomp runtime/memory/vm.h */
 
 namespace {
 
-constexpr uint32_t HBASE = 0x60000000u;
-/* The heap runs from HBASE to where RSX local memory starts (ensure_init): 0xC0000000 (1.5 GB), or lower with more
- * video memory (des_vram.cpp), 0x90000000 at the lowest (768 MB). */
+constexpr uint32_t HBASE = 0x21000000u;
+constexpr uint32_t HEND = 0x30000000u;   /* libsre, lifted at 0x30000000 */
 constexpr uint32_t ALIGNB = 16u;
 constexpr uint32_t MIN_SPLIT = 32u;
 
@@ -53,7 +56,7 @@ void rm_free(uint32_t a, uint32_t s) {
     for (auto it = r.first; it != r.second; ++it)
         if (it->second == a) { g_free_size.erase(it); break; }
 }
-void ensure_init() { if (!g_init) { g_init = true; add_free(HBASE, vm_rsx_local_base() - HBASE); } }
+void ensure_init() { if (!g_init) { g_init = true; add_free(HBASE, HEND - HBASE); } }
 
 /* Carve a block of at least `need` bytes. Returns (block_addr, block_size) or (0,0). */
 std::pair<uint32_t,uint32_t> carve(uint32_t need) {

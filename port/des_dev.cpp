@@ -76,6 +76,7 @@
  * player's. The sites and their registers are in docs/55 section 2.4; each
  * was checked against the instructions around it. */
 #include "ps3emu/ppu_lift.h"   /* ppu_context: the fixed part of the lift's header */
+#include "des_guest.h"
 #include "des_region.h"      /* DES_AT: the running disc's addresses */
 #include "des_game_calls.h"     /* the lifted functions below (the game DLL's with DES_SPLIT) */
 #include "ps3emu/ps3_knob.h"   /* ps3_setenv: through the runtime's getenv cache */
@@ -114,7 +115,7 @@ constexpr double   kDamageCap   = 10000000.0;
 
 bool guest_ptr_ok(uint32_t a)   /* as in des_options.cpp: the stack area too */
 {
-    return ((a >= 0x00010000u && a < 0x50000000u) || (a >= 0xD0000000u && a < 0xE0000000u)) && !(a & 3u);
+    return des_guest_word(a);   /* des_guest.h */
 }
 
 float vm_readf(uint32_t ea)

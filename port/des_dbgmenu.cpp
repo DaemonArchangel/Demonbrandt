@@ -32,6 +32,7 @@
  *               the frame's time, which the frame function passes in f1.
  *   0x0014422C  the frame step 0x00144160 (r31) has asked for pad device 0 (r3): the free camera (free_camera). */
 #include "ps3emu/ppu_lift.h"
+#include "des_guest.h"
 #include "des_region.h"         /* DES_AT: the running disc's addresses */
 #include "ps3emu/ps3_knob.h"    /* ps3_setenv */
 #include "ui/include/des_ui.h"  /* des_ui_net_off */
@@ -81,7 +82,7 @@ bool knob_on(const char* name)
     return v && *v && std::strcmp(v, "0") != 0;
 }
 
-bool guest_ok(uint32_t a) { return ((a >= 0x00010000u && a < 0x50000000u) || (a >= 0xD0000000u && a < 0xE0000000u)) && !(a & 3u); }
+bool guest_ok(uint32_t a) { return des_guest_word(a);   /* des_guest.h */ }
 uint32_t rd(uint32_t a) { return guest_ok(a) ? vm_read32(a) : 0; }
 
 /* Calls a game function with up to six arguments (r3-r8) and returns r3, on the thread's own registers, which are

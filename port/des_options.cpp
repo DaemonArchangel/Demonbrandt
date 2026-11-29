@@ -143,6 +143,7 @@
  *   builds only (cmake -DDES_DEV=ON; docs/55).
  */
 #include "ps3emu/ppu_lift.h"   /* ppu_context: the fixed part of the lift's header */
+#include "des_guest.h"
 #include "des_region.h"      /* DES_AT: the running disc's addresses */
 #include "des_game_calls.h"     /* the lifted functions below (the game DLL's with DES_SPLIT) */
 #include "ps3emu/ps3_knob.h"   /* ps3_setenv: through the runtime's getenv cache */
@@ -599,13 +600,11 @@ void fps_on_flip_request()
  * the float x, y, z at *(*(chr + 0x20) + 0x10) + 0x10. Any link can be 0 or
  * stale during a load; every one is range-checked. */
 constexpr uint32_t kChrMan       = 0x01B3D6E0u;
-/* Main memory and the lv2 areas below 0x50000000, or the stack area
- * (0xD0000000-0xDFFFFFFF), where lv2 puts every thread's stack. The main
- * thread's is there too with PS3_MAIN_STACK_LV2=1, and hooks such as
- * des_body_xform write to its locals. */
+/* Where the game's objects can be (des_guest.h): its data, or the stack area,
+ * where hooks such as des_body_xform write to the main thread's locals. */
 bool guest_ptr_ok(uint32_t a)
 {
-    return ((a >= 0x00010000u && a < 0x50000000u) || (a >= 0xD0000000u && a < 0xE0000000u)) && !(a & 3u);
+    return des_guest_word(a);   /* des_guest.h */
 }
 
 /* The character also holds its stamina (int, +0x3D4) and the move speed it
@@ -2951,7 +2950,7 @@ extern "C" void des_kick(ppu_context* ctx, uint32_t addr)
 static void guest_text(uint32_t a, char* out, size_t n)
 {
     size_t i = 0;
-    for (; a >= 0x00010000u && a < 0x50000000u && i + 1 < n; i++, a++) {
+    for (; des_guest_data(a) && i + 1 < n; i++, a++) {
         const uint8_t c = vm_read8(a);
         if (!c) break;
         out[i] = c >= 0x20 && c < 0x7F ? (char)c : '?';
