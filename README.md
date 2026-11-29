@@ -120,7 +120,7 @@ Press **F1** (or **L3 + R3** on a controller, or Select + Start: Settings > Inte
 - Put mods in the mods folder (Mods in the menu or on the start screen, then Open the mods folder) and turn each one on or off there. Mods for the PS3 game or RPCS3 that replace the game's files work, and the game's own files are never changed.
 - A mod that changes how the game plays keeps you offline, so you never meet players without it. Mods that only change the look or sound keep online play. Seamless co-op works with any mod; everyone in the party should have the same ones.
 - When two mods change the same thing, the one higher in the list wins; the arrows on each mod move it. The list is kept in `mods\load_order.txt`, which mod managers can use too (docs/143).
-- With any mod on, the game gets more memory than a PS3 has (video memory up to 1 GB, a file loader that takes bigger files, and bigger memory areas for the world, graphics, effects, sound and menus), so big texture mods load. Without mods nothing changes.
+- With any mod on, the game gets more memory than a PS3 has (video memory up to 512 MB, a file loader that takes bigger files, and bigger memory areas for the world, graphics, effects, sound and menus), so big texture mods load. Without mods nothing changes.
 - After you turn mods on or off, **Restart now** restarts the game with them and goes straight back into your game. Closing the menu with mod changes waiting asks whether to restart.
 
 **The program**
