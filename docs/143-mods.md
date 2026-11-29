@@ -476,11 +476,13 @@ Tested with published mods:
   address in `port/regions/` (four bytes, or a known wider span), and the TOC slot the port reads the param tables
   through.
 - **Memory** (`port/des_vram.cpp`): with mods on, ps3recomp's `PS3_LOCAL_MB` makes RSX local memory 512 MB and its
-  `PS3_SYSMEM_MB` the memory window 511 MB (from 0x30100000). Instruction hooks give the game's video memory heap
+  `PS3_SYSMEM_MB` the memory window 511 MB (from 0x30100000), and its `PS3_SYSMEM_HIGH_MB` a second range of
+  608 MB (from 0x5A000000) for a block too big for the first: the file loader's heap for a mod with a file of more
+  than about 200 MB (docs/187 stage 2c). Instruction hooks give the game's video memory heap
   local memory's size less 8 MB, eight of its other heaps their bigger sizes, and the file loader's heap (CORERES)
   its size. Each hook changes a size only if it is the game's own. While walking the mods' files, `mods.cpp` notes
   the largest one the loader must hold: a `.dcx` file's unpacked size from its header, another file's own size.
-  Problem reports have "Video memory:" and "Game memory window:" lines.
+  Problem reports have "Video memory:" and "Game memory window:" lines (the second range as "+ 608 MB").
 - **In the runtime** (ps3recomp `runtime/syscalls/sys_fs.c`, `ps3_vfs_ps3game_fallback`): every path the game opens
   below the game's folder (`PS3_VFS_ROOT`) or its update (`PS3_VFS_UPDATE`) is looked up in each mod folder in order.
   The first mod that has the file gives it; otherwise the update, then the disc. Paths outside the game's folder (saves,

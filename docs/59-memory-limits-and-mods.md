@@ -138,8 +138,9 @@ does not derive it from the OS. [verified]
 - The game's libc `malloc` and `free`: replaced in the port by `ds_heap`.
   - The lifter's `--override-funcs 0x167AC88=ds_malloc,0x167AC58=ds_free` does it
     (docs/27:50).
-  - `ds_heap` is a 1.5 GB free list at 0x60000000-0xC0000000
-    (port/des_heap.cpp:33-34). [verified]
+  - `ds_heap` is a 240 MB free list at 0x21000000-0x30000000 (port/des_heap.cpp). [verified]
+    - It was 1.5 GB at 0x60000000 up to RSX local memory until stage 2c (docs/187), which put the
+      memory window's second range there. Its peak is 0.2 MB (section 1.5).
   - Its peak is tracked (`g_peak`, des_heap.cpp:43) but printed only on OUT OF MEMORY.
 - "Temporary heap setting is too small." (0x01708348): some temp-heap size check.
   The site is not traced.
@@ -185,9 +186,10 @@ does not derive it from the OS. [verified]
 | `sys_mmapper_allocate_address` | Bump from 0x11000000. DeS does not call it | ppu_loader.cpp:3559-3571 |
 | RSX local memory | 0xC0000000, 256 MB reported | libs/video/cellGcmSys.c:457-458, `cellGcmGetConfiguration` :589 |
 | IO space | The game's own 7 MB at 0x49E00000. `cellGcmMapMainMemory` can map more | cellGcmSys.c:431 (`cellGcmInit`), :3012 |
-| Game `malloc` | `ds_heap`, 1.5 GB | port/des_heap.cpp:33-34 |
+| Game `malloc` | `ds_heap`, 240 MB at 0x21000000 (1.5 GB at 0x60000000 before docs/187's stage 2c) | port/des_heap.cpp |
 | `_sys_heap` HLE | 0x50000000-0x58000000 | libs/system/sysPrxForUser.c:862-863 |
-| sys_vm region | 0x60000000-0x70000000, inside `ds_heap`'s range. The EBOOT has two `sys_vm_memory_map` callers (`func_00548BF0`, `func_00549810`); none ran in the play log | runtime/syscalls/sys_vm.h:38-39 |
+| sys_vm region | 0x60000000-0x70000000. It was inside `ds_heap`'s old range; with mods it is inside the memory window's second range, and `sys_vm_memory_map` refuses (CELL_ENOMEM). The EBOOT has two `sys_vm_memory_map` callers (`func_00548BF0`, `func_00549810`); none ran in the play log | runtime/syscalls/sys_vm.h:38-39 |
+| Memory window, second range | With mods: 608 MB at 0x5A000000-0x80000000 (`PS3_SYSMEM_HIGH_MB`), for a block too big for the first range (docs/187 stage 2c) | runtime/memory/vm.h |
 | PPU stacks | 0xD0000000-0xE0000000 | runtime/memory/vm.h:48-49 |
 
 **(b) RPCS3 Debug Console Mode** [verified in RPCS3 source]
