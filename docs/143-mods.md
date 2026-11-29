@@ -286,13 +286,14 @@ the game's own files in place, or changes the program. That is the server's job:
     and the rest as the game uses it. `DES_VRAM_MB` goes up to 1 GB, the most video memory can be. The game's
     graphics code keeps 29 bits of an offset in two commands (a fragment program's and the index array's), and
     setup lifts it keeping 30 (`scripts/build_spu.py`'s LIFT_PATCHES), so data past 512 MB draws as it should.
-  - **A memory window twice a PS3's,** 511 MB in place of 256, where the game's heaps come from. Eight of them are
-    bigger with mods: the main heap (86 to 160 MB), the graphics system's (13 to 32), Havok's (20 to 40), effects
-    (9 to 20), sound (4 to 12), Lua (2.4 to 6), menus (2 to 6) and TEMP (1 to 3). That is room for heavier models,
+  - **A memory window over four times a PS3's,** 511 MB in place of 256 where the game's heaps come from, and a
+    second range of 608 MB for a block that doesn't fit there. Eight of them are
+    bigger with mods: the main heap (86 to 256 MB), the graphics system's (13 to 64), Havok's (20 to 64), effects
+    (9 to 32), sound (4 to 32), Lua (2.4 to 12), menus (2 to 8) and TEMP (1 to 4). That is room for heavier models,
     areas, effects and sounds.
   - **A bigger file loader heap.** The game loads each file whole into a 12.25 MB heap, so a texture file bigger
     than that never finishes loading (the loading screen stays up). With mods it is 64 MB, or the mods' largest file
-    plus 8 MB, up to what the window has left: about 212 MB.
+    plus 8 MB, up to 608 MB (the window's second range).
   - **Twice the sound engine's limits** (800 cues, 60 bank sets and 800 emitters at once), and **sound for 46 kinds
     of character at once** in place of 16. In the game a 17th kind of character in an area has no sound effects, and
     a mod that adds enemies reaches that soon (1-3 has 11 with no mods). The port adds 30 slots past the game's 16,

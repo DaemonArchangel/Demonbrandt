@@ -24,8 +24,12 @@
  * The heaps. Every MemMan heap's size is a constant in its creator, three `lis` (docs/59 1.1): the size it takes
  * from the window (r3), its arena's (r5), and the range the memory manager records (r5). des_heap_size gives the
  * eight that hold game data a bigger size with mods on (kHeaps): MAIN, the graphics system's, Havok's, effects,
- * sound, Lua, menus and TEMP. They measured 15-84% full with the 2x every-world mod, so this is room for heavier
- * models, areas, effects and sounds, not a fix for one seen today.
+ * sound, Lua, menus and TEMP. With mods they take about 485 MB of the window's first range, where the game's
+ * blocks took 164: about three times the game's sizes, four to eight for the small ones (docs/187 stage 2b). The
+ * 2x every-world mod filled the first, smaller mods sizes 15-84%, so this is room for heavier models, areas, effects
+ * and sounds, not a fix for one seen today. The file loader's heap then goes to the second range (coreres_most).
+ * Each size was run with the heap filled past its PS3 size first (des_memstat.cpp's DES_HEAP_FILL): the game's heap
+ * code has no limit of its own below them.
  *
  * The file loader's heap. CORERES (12.25 MB, func_0003B3B8) holds each file while it loads, the whole file at once
  * (docs/59 1.5). A mod's texture file four times the size of the disc's doesn't fit, and the loader waits for room
@@ -96,14 +100,14 @@ struct Heap {
 };
 constexpr uint32_t MB(double mb) { return uint32_t(mb * 1048576.0); }
 const Heap kHeaps[] = {
-    {"MAIN", 0x5600000u, MB(160)},
-    {"HGSYS", 0x0D00000u, MB(32)},
-    {"HAVOK", 0x1400000u, MB(40)},
-    {"FFX", 0x0900000u, MB(20)},
-    {"MO", 0x0400000u, MB(12)},
-    {"LUA", 0x0260000u, MB(6)},   /* 64 KB pages */
-    {"MENU", 0x0200000u, MB(6)},
-    {"TEMP", 0x0100000u, MB(3)},
+    {"MAIN", 0x5600000u, MB(256)},
+    {"HGSYS", 0x0D00000u, MB(64)},
+    {"HAVOK", 0x1400000u, MB(64)},
+    {"FFX", 0x0900000u, MB(32)},
+    {"MO", 0x0400000u, MB(32)},
+    {"LUA", 0x0260000u, MB(12)},   /* 64 KB pages */
+    {"MENU", 0x0200000u, MB(8)},
+    {"TEMP", 0x0100000u, MB(4)},
 };
 
 bool s_modded = false;    /* a mod is on */
@@ -227,8 +231,11 @@ extern "C" void des_vram_choose(void)
     const char* heaps = std::getenv("DES_MODS_HEAPS");
     s_heaps = modded && !(heaps && std::strcmp(heaps, "0") == 0);
     if (s_heaps) {
-        /* Only if the window has room for them beside a 64 MB file loader's heap (DES_SYSMEM_MB=256 has not). */
-        if (vm_sysmem_size() < kOtherBlocks + heaps_growth() + kWindowSlack + (uint32_t(kModsCoreresMB) << 20)) {
+        /* Only if the window's first range holds the game's blocks at these sizes, and a 64 MB file loader's heap
+         * fits beside them or in the second range (DES_SYSMEM_MB=256 has no room for them). */
+        const uint32_t blocks = kOtherBlocks + heaps_growth() + kWindowSlack, core = uint32_t(kModsCoreresMB) << 20;
+        const uint32_t low = vm_sysmem_size();
+        if (blocks > low || (low - blocks < core && vm_sysmem_high_size() < core)) {
             s_heaps = false;
             std::fprintf(stderr, "[des] the game's heaps: its own sizes (the memory window has no room for more)\n");
         } else {
