@@ -27,6 +27,9 @@ std::string quoted(const std::string& name) {
     return "\"" + escape(name) + "\"";
 }
 
+// A plugin's row in the rows' list (mOrder): kPlugin + its index in the state's plugins.
+constexpr std::size_t kPlugin = std::size_t(1) << 30;
+
 // Whether `el`, or a parent of it up to `row`, is a `tag` element.
 bool within(Rml::Element* el, Rml::Element* row, const char* tag) {
     for (; el != nullptr && el != row; el = el->GetParentNode())
@@ -45,8 +48,8 @@ ModsPage::~ModsPage() {
     mListeners.clear();
 }
 
-// The list in its box: "Your mods" (the usable ones, in their order), then "Needs attention"; or, with no mods, how
-// to add one. The summary (with Restart now under its note), the focused mod's whole note and the buttons beside it.
+// The list in its box: "Your mods" (the usable ones, in their order), then "Needs attention", then the mod profile's
+// "Plugins"; or, with no mods, how to add one. The summary (with Restart now under its note), the focused mod's whole note and the buttons beside it.
 void ModsPage::build() {
     const bool hadRows = !mRows.empty();
     mListeners.clear();
@@ -89,7 +92,7 @@ void ModsPage::build() {
         play_sound(kSoundWindowClose);
     }));
 
-    const bool empty = mState.all.empty();
+    const bool empty = mState.all.empty() && mState.plugins.empty();
     set_class(mPage, "empty", empty);
     if (empty) {
         Rml::Element* e = append(mList, "mods-empty");
@@ -106,12 +109,15 @@ void ModsPage::build() {
                                 "3. Press \"Refresh the list\", turn the mod on, then press \"Restart now\".");
         }
     }
-    for (int pass = 0; pass < 2; pass++) {
+    for (int pass = 0; pass < 3; pass++) {
         bool heading = false;
-        for (std::size_t i = 0; i < mState.all.size(); i++) {
-            if (mState.all[i].usable() != (pass == 0)) continue;
+        const std::size_t count = pass == 2 ? mState.plugins.size() : mState.all.size();
+        for (std::size_t n = 0; n < count; n++) {
+            if (pass < 2 && mState.all[n].usable() != (pass == 0)) continue;
+            const std::size_t i = pass == 2 ? kPlugin + n : n;
             if (!heading) {
-                append_text_element(mList, "mods-section", pass == 0 ? "Your mods" : "Needs attention");
+                append_text_element(mList, "mods-section", pass == 0 ? "Your mods" : pass == 1 ? "Needs attention"
+                                                                                               : "Plugins");
                 heading = true;
             }
             Rml::Element* row = append(mList, "mod-row");
@@ -145,15 +151,25 @@ void ModsPage::build() {
 }
 
 int ModsPage::focused_mod() const {
-    return mFocus >= 0 && mFocus < static_cast<int>(mOrder.size()) ? static_cast<int>(mOrder[mFocus]) : -1;
+    if (mFocus < 0 || mFocus >= static_cast<int>(mOrder.size()) || mOrder[mFocus] >= kPlugin) return -1;
+    return static_cast<int>(mOrder[mFocus]);
+}
+
+int ModsPage::focused_plugin() const {
+    if (mFocus < 0 || mFocus >= static_cast<int>(mOrder.size()) || mOrder[mFocus] < kPlugin) return -1;
+    return static_cast<int>(mOrder[mFocus] - kPlugin);
 }
 
 void ModsPage::render() {
     const bool fixed = ModsState::fixed();
     for (std::size_t r = 0; r < mRows.size(); r++) {
+        Rml::Element* row = mRows[r];
+        if (mOrder[r] >= kPlugin) {
+            render_plugin(row, mOrder[r] - kPlugin);
+            continue;
+        }
         const std::size_t i = mOrder[r];
         const mods::Mod& m = mState.all[i];
-        Rml::Element* row = mRows[r];
         std::string rml;
         if (m.usable()) {
             const bool on = m.enabled;
@@ -192,12 +208,33 @@ void ModsPage::render() {
     }
 }
 
+// A plugin: a check box that says whether the player allowed it, its file name and where it stands; a missing file
+// is a problem row. Selecting it asks (ModsState::ask_plugin).
+void ModsPage::render_plugin(Rml::Element* row, std::size_t j) {
+    const mods::Plugin& p = mState.plugins[j];
+    const bool allowed = p.consent == mods::Consent::Allowed;
+    const bool warn = p.there && !allowed;
+    set_class(row, "plugin", true);
+    set_class(row, "on", p.there && allowed);
+    set_class(row, "off", warn);
+    set_class(row, "problem", !p.there);
+    set_class(row, "pending", mState.plugin_pending(j));
+    std::string rml = "<mod-check><icon class=\"" +
+                      std::string(!p.there ? "error" : allowed ? "check-box" : "check-box-blank") +
+                      "\"/></mod-check><mod-text><mod-name>" + escape(p.name) + "</mod-name><mod-line" +
+                      (warn ? " class=\"gameplay\"><icon class=\"warning\"/>" : ">") +
+                      escape(mState.plugin_line(j)) + "</mod-line></mod-text><mod-side>";
+    if (mState.plugin_pending(j)) rml += "<icon class=\"restart\"/>";
+    if (!p.there) rml += "<state-word>Not there</state-word>";
+    row->SetInnerRML(rml + "</mod-side>");
+}
+
 void ModsPage::render_summary() {
     std::string rml = "<summary-line>" + escape(mState.summary_line()) + "</summary-line>";
     if (ModsState::fixed())
         rml += "<summary-note class=\"info\"><icon class=\"info\"/>" + escape(ModsState::fixed_note()) +
                "</summary-note>";
-    else if (mState.restart_needed())
+    if (mState.restart_shown())   // (a plugin allowed since the start, too, with the mods fixed)
         rml += "<summary-note class=\"warning\"><icon class=\"restart\"/>Restart the game to use your changes."
                "</summary-note>";
     bool offline = false;
@@ -217,6 +254,8 @@ void ModsPage::render_summary() {
             detail = "It changes how the game plays, so you play offline while it's on.";
         if (const std::string note = mods::unused_note(m); m.usable() && !note.empty())
             detail += (detail.empty() ? "" : " ") + escape(note);
+    } else if (const int j = focused_plugin(); j >= 0) {
+        detail = escape(mState.plugin_note(static_cast<std::size_t>(j)));
     }
     mSummaryHead->SetInnerRML(rml);
     set_class(mButtons[kRestart], "none", !shown(kRestart));
@@ -225,7 +264,7 @@ void ModsPage::render_summary() {
 }
 
 void ModsPage::update() {
-    if (mState.lookAgain) {  // (read again here, not inside the press)
+    if (mState.lookAgain || mState.consent_changed()) {  // (read again here, not inside the press or the answer)
         mState.lookAgain = false;
         mState.load();
         build();
@@ -260,7 +299,7 @@ void ModsPage::move_focus(int by) {
 
 bool ModsPage::shown(int button) const {
     if (button != kRestart) return true;
-    return !mRows.empty() && !ModsState::fixed() && mState.restart_needed();  // (no summary on an empty page)
+    return !mRows.empty() && mState.restart_shown();  // (no summary on an empty page)
 }
 
 void ModsPage::move_button(int by) {
@@ -299,10 +338,14 @@ void ModsPage::move_mod(int step) {
         if (mOrder[r] == to) mFocus = static_cast<int>(r);
 }
 
-// Enter: the focused mod on or off, or its loose files put in place; or the focused button.
+// Enter: the focused mod on or off, or its loose files put in place; a plugin's question; or the focused button.
 void ModsPage::confirm() {
     if (mButton >= 0) {
         press(mButton);
+        return;
+    }
+    if (const int j = focused_plugin(); j >= 0) {
+        mState.ask_plugin(static_cast<std::size_t>(j));
         return;
     }
     const int i = focused_mod();
@@ -415,6 +458,9 @@ std::vector<prompts::Prompt> ModsPage::prompts(const std::string& backLabel) con
             } else if (m.why == mods::Problem::NotInPlace) {
                 out.push_back({Key::Confirm, "Fix it"});
             }
+        } else if (const int j = focused_plugin(); j >= 0) {
+            const mods::Plugin& p = mState.plugins[static_cast<std::size_t>(j)];
+            if (p.there) out.push_back({Key::Confirm, p.consent == mods::Consent::Allowed ? "Stop allowing" : "Allow"});
         }
         // (Right takes the focus to it: the pads' and keys' way there, which the page shows nowhere else)
         if (shown(kRestart)) out.push_back({Key::Right, "Restart now"});
@@ -434,7 +480,8 @@ std::string ModsPage::strip() const {
 
 void ModsPage::focus_mod(const std::string& name) {
     for (std::size_t r = 0; r < mOrder.size(); r++)
-        if (mState.all[mOrder[r]].name == name) mFocus = static_cast<int>(r);
+        if (mOrder[r] >= kPlugin ? mState.plugins[mOrder[r] - kPlugin].name == name : mState.all[mOrder[r]].name == name)
+            mFocus = static_cast<int>(r);
     update();
 }
 

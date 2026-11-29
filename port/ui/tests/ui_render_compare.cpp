@@ -41,6 +41,7 @@
 #include "renderer.hpp"
 #include "report.hpp"
 #include "report_ack.hpp"
+#include "sha256.hpp"
 #include "settings.hpp"
 #include "settings_catalog.hpp"
 #include "settings_page.hpp"
@@ -1136,7 +1137,11 @@ void open_trophies(bool set, int focus) {
 // A stand-in mods folder for the Mods pages (made-up mods of a file or two each, nothing of the game's), made again
 // beside the scratch data folder: three look mods on (two with the same file), a gameplay mod off, a download with
 // two versions in it, and loose files with no game folder. Or an empty one. DES_MODS_DIR points the screens at it.
+void standin_plugins(bool on);
+bool g_pluginsApplied = false;   // standin_plugins(true) ran mods::apply: its profile, mods and plugins are this run's
+
 void standin_mods(bool any) {
+    if (g_pluginsApplied) standin_plugins(false);
     const std::filesystem::path data = std::getenv("DES_DATA_DIR") ? std::getenv("DES_DATA_DIR") : "";
     const std::filesystem::path dir = data.parent_path() / (any ? "mods-standin" : "mods-empty");
     std::error_code ec;
@@ -1172,6 +1177,58 @@ void open_mods(bool any, const std::string& focus, bool help) {
     if (auto* page = dynamic_cast<ui::ModsPage*>(menu_shell().page())) {
         if (!focus.empty()) page->focus_mod(focus);
         if (help) page->open_help();
+    }
+}
+
+// The stand-in mods folder with a mod profile (soulbrandt.me3) of two of its mods and three plugins, made-up files:
+// one allowed in the scratch data folder's plugins_allowed.txt, so this run loads it (mods::apply runs, as at a start),
+// one not allowed yet, and one that isn't there. With `on` false, no plugins again: apply on an empty folder, and
+// PS3_VFS_MODS and DES_PLUGINS empty, as before any of this.
+void standin_plugins(bool on) {
+    const std::filesystem::path data = ui::report::data_dir();
+    const std::filesystem::path plugins = data.parent_path() / "plugins-standin";
+    std::error_code ec;
+    if (!on) {
+        g_pluginsApplied = false;
+        const std::filesystem::path none = data.parent_path() / "mods-none";
+        std::filesystem::create_directories(none, ec);
+        _putenv_s("DES_MODS_DIR", none.string().c_str());
+        _putenv_s("PS3_VFS_MODS", "");
+        _putenv_s("DES_PLUGINS", "");
+        ui::mods::apply(data);
+        std::filesystem::remove(data / "plugins_allowed.txt", ec);
+        return;
+    }
+    standin_mods(true);
+    std::filesystem::create_directories(plugins, ec);
+    std::ofstream(plugins / "frame_counter.dll", std::ios::binary) << "stand-in plugin one";
+    std::ofstream(plugins / "new_rules.dll", std::ios::binary) << "stand-in plugin two";
+    std::ofstream(data / "plugins_allowed.txt", std::ios::binary)
+        << ui::sha256_file(plugins / "frame_counter.dll") << " frame_counter.dll\n";
+    const char* dir = std::getenv("DES_MODS_DIR");
+    const auto native = [&](const char* name) {
+        std::string path = (plugins / name).string();
+        return "[[natives]]\npath = '" + path + "'\n";
+    };
+    std::ofstream(std::filesystem::path(dir) / "soulbrandt.me3", std::ios::binary)
+        << "profileVersion = \"v1\"\n[[packages]]\npath = 'Clearer text'\n[[packages]]\npath = 'Darker nights'\n"
+        << native("frame_counter.dll") << native("new_rules.dll") << native("missing.dll");
+    _putenv_s("PS3_VFS_MODS", "");
+    _putenv_s("DES_PLUGINS", "");
+    ui::mods::apply(data);
+    g_pluginsApplied = true;
+}
+
+// Mods with the stand-in plugins, as the F1 menu opens it: the focus on the plugin of that file name, and its question
+// asked (the warning before allowing it) when `ask`.
+void open_mods_plugins(const std::string& focus, bool ask) {
+    standin_plugins(true);
+    open_menu(false);
+    for (size_t i = 0; i < ui::menu::entries().size(); i++)
+        if (ui::menu::entries()[i].title == "Mods") ui::menu::entries()[i].choose(menu_shell());
+    if (auto* page = dynamic_cast<ui::ModsPage*>(menu_shell().page())) {
+        if (!focus.empty()) page->focus_mod(focus);
+        if (ask) page->command(ui::menu::Command::Confirm, true);
     }
 }
 
@@ -1921,7 +1978,18 @@ int main(int argc, char** argv) {
             open_menu(false);
             ui::with_zip_ack(nullptr);
         }), {}});
+        // A mod profile's plugins (last: mods::apply runs for them): one allowed and running, one not allowed yet
+        // (focused, its whole note in the summary), one that isn't there; and the warning before allowing one.
+        pages.push_back({"des-mods-plugins", 1280, 720, false, 1.f, false,
+                         in_band([] { open_mods_plugins("new_rules.dll", false); }), {}});
+        pages.push_back({"des-mods-plugins-ask", 1280, 720, false, 1.f, false,
+                         in_band([] { open_mods_plugins("new_rules.dll", true); }), {}});
     }
+    // Alpha UI's Mods window with the same plugins (a card each, under the mods).
+    pages.push_back({"mods-plugins", 1280, 720, false, 1.f, false, [] {
+        use_look("alpha");
+        open_mods_plugins("", false);
+    }, {}});
     pages.push_back({"clip", 1280, 720, false, 1.f, false, [] { open_rml(kClipPage); }, {}, true});
     pages.push_back({"look-primitives", 1280, 720, false, 1.f, false, [] { open_rml(kLookPage); }, {}});
     pages.push_back({"filters", 1280, 720, false, 1.f, false, [] { open_rml(kFilterPage); }, {}, true});

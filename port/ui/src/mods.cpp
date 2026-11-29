@@ -31,26 +31,69 @@ std::string sPatchesSet;      // what apply() set PS3_PATCHES to
 bool sPluginsGiven = false;   // DES_PLUGINS was set by hand, not by apply()
 std::string sPluginsSet;      // what apply() set DES_PLUGINS to
 std::vector<std::string> sPluginNames;   // the plugins apply() set, by file name
+std::vector<fs::path> sPluginPaths;      // and by path
 fs::path sProfile;   // the mod profile apply used, if any
 fs::path sProfileDir;   // the mods folder it was for
 std::optional<mods_profile::Profile> sProfileData;   // what it said, read once at the start
 
 // The plugins the player allowed: <data folder>\plugins_allowed.txt, a line per file, "<SHA-256> <file name>" (the
 // name is for the reader; the sum decides), '#' starts a comment. A changed file has another sum, so it must be
-// allowed again.
+// allowed again. The Mods screens write it too (allow_plugin, disallow_plugin).
 constexpr const char* kPluginsAllowed = "plugins_allowed.txt";
 
+// A line of the allowed list: its sum (lower case) and the file name after it; false for a comment or a blank line.
+bool allowed_line(const std::string& line, std::string* sum, std::string* name) {
+    const std::size_t at = line.find_first_not_of(" \t");
+    if (at == std::string::npos || line[at] == '#' || line[at] == '\r') return false;
+    const std::size_t end = std::min(line.find_first_of(" \t\r", at), line.size());
+    *sum = line.substr(at, end - at);
+    for (char& c : *sum) c = char(std::tolower(static_cast<unsigned char>(c)));
+    const std::size_t from = line.find_first_not_of(" \t", end);
+    std::string rest = from == std::string::npos ? std::string() : line.substr(from);
+    while (!rest.empty() && (rest.back() == '\r' || rest.back() == ' ' || rest.back() == '\t')) rest.pop_back();
+    *name = rest;
+    return true;
+}
+
+bool same_name(std::string a, std::string b) {   // (file names: Windows' don't tell case apart)
+    for (char& c : a) c = char(std::tolower(static_cast<unsigned char>(c)));
+    for (char& c : b) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return a == b;
+}
+
 bool plugin_allowed(const fs::path& list, const std::string& sum) {
-    std::ifstream in(list);
-    std::string line;
-    while (std::getline(in, line)) {
-        const std::size_t at = line.find_first_not_of(" \t");
-        if (at == std::string::npos || line[at] == '#') continue;
-        std::string first = line.substr(at, line.find_first_of(" \t\r", at) - at);
-        for (char& c : first) c = char(std::tolower(static_cast<unsigned char>(c)));
-        if (first == sum) return true;
+    return !sum.empty() && consent(list, sum, "") == Consent::Allowed;
+}
+
+// The allowed list's lines, all of them (none when it isn't there yet).
+std::vector<std::string> allowed_lines(const fs::path& list) {
+    std::vector<std::string> lines;
+    std::ifstream in(list, std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        lines.push_back(line);
     }
-    return false;
+    return lines;
+}
+
+// The allowed list as `lines`, through a file beside it, so a half-written list never stays.
+std::string write_allowed(const fs::path& list, const std::vector<std::string>& lines) {
+    std::error_code ec;
+    fs::create_directories(list.parent_path(), ec);
+    fs::path tmp = list;
+    tmp += ".new";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) return "the data folder can't be written to (" + utf8(list.parent_path()) + ")";
+        for (const std::string& l : lines) out << l << "\n";
+        if (!out.flush()) return "it couldn't be written (" + utf8(tmp) + ")";
+    }
+    fs::rename(tmp, list, ec);
+    if (ec) {
+        fs::remove(tmp, ec);
+        return "it couldn't be saved (" + utf8(list) + ")";
+    }
+    return "";
 }
 
 // The game's top folders (a disc's USRDIR): a folder holding one of them holds what USRDIR holds.
@@ -938,6 +981,7 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
     const char* givenPlugins = std::getenv("DES_PLUGINS");
     sPluginsGiven = givenPlugins && *givenPlugins && sPluginsSet != givenPlugins;
     sPluginNames.clear();
+    sPluginPaths.clear();
     if (!sPluginsGiven && !sPluginsSet.empty()) {   // (a test's second apply: not the last one's plugins)
         ps3_setenv("DES_PLUGINS", "");
         sPluginsSet.clear();
@@ -1028,12 +1072,14 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
                 const std::string sum = ui::sha256_file(n);
                 if (sum.empty() || !plugin_allowed(list, sum)) {
                     std::fprintf(stderr, "[mods]   plugin %s: not loaded, not allowed yet. It is native code that runs "
-                                 "with your rights, like any program; to allow this file, add the line \"%s %s\" to "
-                                 "%s\n", utf8(n).c_str(), sum.c_str(), utf8(n.filename()).c_str(), utf8(list).c_str());
+                                 "with your rights, like any program. To allow this file, select it under Plugins in "
+                                 "the Mods screen, or add the line \"%s %s\" to %s\n", utf8(n).c_str(), sum.c_str(),
+                                 utf8(n.filename()).c_str(), utf8(list).c_str());
                     continue;
                 }
                 natives.push_back(utf8(n));
                 sPluginNames.push_back(utf8(n.filename()));
+                sPluginPaths.push_back(n);
             }
             if (!natives.empty()) {
                 sPluginsSet = join(natives, "|");
@@ -1095,6 +1141,69 @@ std::vector<fs::path> natives_in_use() {
         for (const mods_profile::Native& n : sProfileData->natives)
             if (n.enabled) out.push_back(n.path);
     return out;
+}
+
+fs::path plugins_allowed_file(const fs::path& dataDir) {
+    return dataDir / kPluginsAllowed;
+}
+
+Consent consent(const fs::path& allowedFile, const std::string& sum, const std::string& name) {
+    bool named = false;
+    for (const std::string& line : allowed_lines(allowedFile)) {
+        std::string s, n;
+        if (!allowed_line(line, &s, &n)) continue;
+        if (!sum.empty() && s == sum) return Consent::Allowed;
+        if (!name.empty() && same_name(n, name)) named = true;
+    }
+    return named ? Consent::Changed : Consent::NotAllowed;
+}
+
+std::vector<Plugin> plugins(const fs::path& dataDir) {
+    std::vector<Plugin> out;
+    const fs::path list = plugins_allowed_file(dataDir);
+    for (const fs::path& n : natives_in_use()) {
+        Plugin p;
+        p.path = n;
+        p.name = utf8(n.filename());
+        std::error_code ec;
+        p.there = fs::is_regular_file(n, ec);
+        if (p.there) p.sum = ui::sha256_file(n);
+        if (p.sum.empty()) p.there = false;   // (there, but it can't be read)
+        p.consent = p.there ? consent(list, p.sum, p.name) : Consent::NotAllowed;
+        p.loaded = std::any_of(sPluginPaths.begin(), sPluginPaths.end(), [&](const fs::path& l) { return l == n; });
+        out.push_back(std::move(p));
+    }
+    return out;
+}
+
+std::string allow_plugin(const fs::path& dataDir, const Plugin& plugin) {
+    if (!plugin.there || plugin.sum.empty()) return "the file isn't there (" + utf8(plugin.path) + ")";
+    const fs::path list = plugins_allowed_file(dataDir);
+    std::vector<std::string> kept;
+    for (const std::string& line : allowed_lines(list)) {
+        std::string s, n;
+        if (allowed_line(line, &s, &n) && (s == plugin.sum || same_name(n, plugin.name))) continue;   // (its old line)
+        kept.push_back(line);
+    }
+    if (kept.empty())
+        kept.push_back("# The plugins you allowed (docs/143 section 8): \"<SHA-256> <file name>\", a line a file.");
+    kept.push_back(plugin.sum + " " + plugin.name);
+    return write_allowed(list, kept);
+}
+
+std::string disallow_plugin(const fs::path& dataDir, const Plugin& plugin) {
+    const fs::path list = plugins_allowed_file(dataDir);
+    std::vector<std::string> kept;
+    bool found = false;
+    for (const std::string& line : allowed_lines(list)) {
+        std::string s, n;
+        if (allowed_line(line, &s, &n) && !plugin.sum.empty() && s == plugin.sum) {
+            found = true;
+            continue;
+        }
+        kept.push_back(line);
+    }
+    return found ? write_allowed(list, kept) : "";
 }
 
 std::string gameplay_names() {

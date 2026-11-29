@@ -4,8 +4,9 @@
 // a mod's card (Cross, Enter or a click) turns it on or off; pressing a card whose files only need moving moves them.
 // A card's arrows (or L1 and R1, Page Up and Page Down) move the mod up or down the list: the higher one wins when two
 // change the same file. Both go to the mods folder's order file at once (mods.hpp). The mods folder is read when the
-// window opens and on "Refresh the list". While the list differs from what this session runs with, Restart now comes
-// first among the buttons (menu_pages.hpp's restart_for_mods). Alpha UI's; the mods folder is kept in ModsState
+// window opens and on "Refresh the list". Under the mods, the mod profile's plugins: pressing one asks whether to
+// allow it, or to stop (ModsState::ask_plugin). While the list or a plugin differs from what this session runs with,
+// Restart now comes first among the buttons (menu_pages.hpp's restart_for_mods). Alpha UI's; the mods folder is kept in ModsState
 // (mods_state.hpp), as for the DeS UI page (mods_page.cpp).
 #include "mods_window.hpp"
 
@@ -160,6 +161,54 @@ private:
     unsigned mRendered = 0;
 };
 
+// One of the mod profile's plugins: a check box that says whether the player allowed it, its file name, where it
+// stands and what it can do, and Allowed or Not allowed. Pressing it asks (ModsState::ask_plugin).
+class PluginCard : public FluentComponent<PluginCard> {
+public:
+    PluginCard(Rml::Element* parent, std::shared_ptr<ModsWindow::State> state, std::size_t index)
+        : FluentComponent(append(parent, "mod-card")), mState(std::move(state)), mIndex(index) {
+        mRoot->SetClass("plugin", true);
+        render();
+        on_nav_command([this](Rml::Event&, NavCommand cmd) {
+            if (cmd != NavCommand::Confirm) return false;
+            mState->ask_plugin(mIndex);
+            return true;
+        });
+    }
+
+    void update() override {
+        if (mRendered != mState->generation) render();
+        FluentComponent::update();
+    }
+
+private:
+    void render() {
+        mRendered = mState->generation;
+        const mods::Plugin& p = mState->plugins[mIndex];
+        const bool allowed = p.consent == mods::Consent::Allowed;
+        mRoot->SetClass("on", p.there && allowed);
+        mRoot->SetClass("off", p.there && !allowed);
+        mRoot->SetClass("problem", !p.there);
+        std::string rml = "<mod-check><icon class=\"" +
+                          std::string(!p.there ? "error" : allowed ? "check-box" : "check-box-blank") +
+                          "\"/></mod-check><mod-text><mod-name>" + escape(p.name) + "</mod-name>";
+        if (p.there && !allowed)
+            rml += "<mod-line class=\"gameplay\"><icon class=\"warning\"/>" + escape(mState->plugin_line(mIndex)) +
+                   "</mod-line>";
+        else
+            rml += "<mod-line>" + escape(mState->plugin_line(mIndex)) + "</mod-line>";
+        rml += "<mod-line class=\"note\">" + escape(mState->plugin_note(mIndex)) + "</mod-line></mod-text><mod-state>"
+               "<state-word>" + std::string(!p.there ? "Not there" : allowed ? "Allowed" : "Not allowed") +
+               "</state-word>";
+        if (mState->plugin_pending(mIndex)) rml += "<state-note>after a restart</state-note>";
+        mRoot->SetInnerRML(rml + "</mod-state>");
+    }
+
+    std::shared_ptr<ModsWindow::State> mState;
+    std::size_t mIndex;
+    unsigned mRendered = 0;
+};
+
 // Buttons side by side; Left and Right move between them (past one that is off: Restart now with nothing to restart
 // for).
 class ModsActions : public FluentComponent<ModsActions> {
@@ -217,7 +266,7 @@ void ModsWindow::build_tab(Rml::Element* content) {
         state->lookAgain = true;
     });
 
-    if (state->all.empty()) {
+    if (state->all.empty() && state->plugins.empty()) {
         list.add_rml(state->dir.empty()
                          ? Rml::String("<mods-empty><empty-title>No mods folder</empty-title>This run keeps no data "
                                        "folder, so it has no mods folder.</mods-empty>")
@@ -236,6 +285,8 @@ void ModsWindow::build_tab(Rml::Element* content) {
     if (usable < state->all.size()) list.add_section("Needs attention");
     for (std::size_t i = 0; i < state->all.size(); ++i)
         if (!state->all[i].usable()) list.add_child<ModCard>(state, i);
+    if (!state->plugins.empty()) list.add_section("Plugins");
+    for (std::size_t j = 0; j < state->plugins.size(); ++j) list.add_child<PluginCard>(state, j);
 
     Rml::String footer = "<mods-footer><footer-title>Good to know</footer-title>";
     for (const std::string& line : mods_good_to_know()) footer += "<footer-line>" + escape(line) + "</footer-line>";
@@ -250,7 +301,8 @@ void ModsWindow::render_summary() {
     if (ModsState::fixed()) {
         rml += "<summary-note class=\"info\"><icon class=\"mods-info\"/>" + escape(ModsState::fixed_note()) +
                "</summary-note>";
-    } else if (s.restart_needed()) {
+    }
+    if (s.restart_shown()) {   // (a plugin allowed since the start, too, with the mods fixed)
         rml += "<summary-note class=\"warning\"><icon class=\"mods-restart\"/>Restart the game to use your changes."
                "</summary-note>";
     }
@@ -262,14 +314,14 @@ void ModsWindow::render_summary() {
     rml += "</summary-text>";
     mSummary->SetInnerRML(rml);
     if (mRestart) {  // (shown with the note; off, too, so Up, Down, Left and Right pass it)
-        const bool restart = !ModsState::fixed() && s.restart_needed();
+        const bool restart = s.restart_shown();
         mRestart->set_disabled(!restart);
         mRestart->root()->SetClass("none", !restart);
     }
 }
 
 void ModsWindow::update() {
-    if (mState->lookAgain) {  // (read again here, not inside the press)
+    if (mState->lookAgain || mState->consent_changed()) {  // (read again here, not inside the press or the answer)
         mState->lookAgain = false;
         mState->load();
         refresh_active_tab();

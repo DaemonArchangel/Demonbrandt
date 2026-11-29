@@ -195,6 +195,32 @@ const std::filesystem::path& profile_in_use();
 // The native plugins the profile in use lists and has on ([[natives]]), in its order; empty with no profile. The
 // plugin loader (des_plugins.cpp) loads those the player allowed.
 std::vector<std::filesystem::path> natives_in_use();
+
+// A plugin and the player's word on it (docs/143 section 8). The allowed list is <data folder>\plugins_allowed.txt, a
+// line a file: "<SHA-256> <file name>"; the sum decides, the name is for the reader (and tells a changed file).
+enum class Consent {
+    NotAllowed,  // no line has its sum
+    Allowed,
+    Changed,     // no line has its sum, but one names a file of its name: it changed since it was allowed
+};
+struct Plugin {
+    std::filesystem::path path;
+    std::string name;  // its file name
+    std::string sum;   // its SHA-256 now, "" when it isn't there
+    bool there = false;
+    Consent consent = Consent::NotAllowed;
+    bool loaded = false;  // this session loaded it (apply set DES_PLUGINS with it)
+};
+std::filesystem::path plugins_allowed_file(const std::filesystem::path& dataDir);
+// What the allowed list says of a file with that sum and file name.
+Consent consent(const std::filesystem::path& allowedFile, const std::string& sum, const std::string& name);
+// The profile's plugins (natives_in_use), each as it is now: there, its sum, what the allowed list says, loaded.
+std::vector<Plugin> plugins(const std::filesystem::path& dataDir);
+// Its line in the allowed list, in place of any line for a file of its name: "" when done, else why not.
+std::string allow_plugin(const std::filesystem::path& dataDir, const Plugin& plugin);
+// The allowed list without its sum's lines: "" when done (or none was there), else why not.
+std::string disallow_plugin(const std::filesystem::path& dataDir, const Plugin& plugin);
+
 // The gameplay mods in use, by name, separated by ", ", then "PS3_PATCHES" when it was set by hand, "the plugin
 // <file name>" for each plugin that loads, and "DES_PLUGINS" when that was set by hand.
 std::string gameplay_names();

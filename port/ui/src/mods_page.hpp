@@ -1,7 +1,8 @@
 // Written for Demon's Souls. Mods as a page of the F1 menu (menu_page.hpp), for a look that draws the menu's screens
 // as its pages (looks.hpp's pages: DeS UI); Alpha UI keeps the Mods window (mods_window.hpp). The same mods folder and
 // the same rules (mods_state.hpp): the mods that can be used under "Your mods", in their order, then the folders that
-// need attention. Enter turns a mod on or off (or puts a mod's loose files in place); L1 and R1 move it up or down, as
+// need attention, then the mod profile's plugins. Enter turns a mod on or off (or puts a mod's loose files in place;
+// on a plugin, asks whether to allow it: ModsState::ask_plugin); L1 and R1 move it up or down, as
 // the higher one wins. The two buttons under the summary open the mods folder and read it again, and so do Compare
 // and Preview (□ and △); Help opens "Good to know". With no mods yet, the page says how to add one, over the buttons.
 // While the list differs from what this session runs with, the summary's note says to restart, with Restart now under
@@ -9,7 +10,8 @@
 // between them), Left or Back takes it back; while Restart now shows, the prompts say so ("→ Restart now").
 //
 // Its elements, the same in every look (how they look is the look's sheet):
-//   mods-page(.empty) > mods-box > mods-list > mods-section, mod-row(.focused .on .off .problem .fixable .pending)
+//   mods-page(.empty) > mods-box > mods-list > mods-section,
+//                                              mod-row(.focused .on .off .problem .fixable .pending .plugin)
 //                                                > mod-check > icon; mod-text > mod-name, mod-line(.note .gameplay)
 //                                                  > icon; mod-side > icon.restart, mod-move > move-up, move-down;
 //                                                  state-word
@@ -50,7 +52,7 @@ public:
     std::string strip() const override;
     std::string classes() const override { return mHelping ? "mods helping" : "mods"; }
 
-    // For the tests (ui_render_compare): the focus on the mod of that name, scrolled to; on Restart now; Good to know
+    // For the tests (ui_render_compare): the focus on the mod (or plugin file) of that name, scrolled to; on Restart now; Good to know
     // open.
     void focus_mod(const std::string& name);
     void focus_restart();
@@ -74,7 +76,9 @@ private:
     void refresh();
     void scroll_to_focus();
     void update_marks();
-    int focused_mod() const;  // its index in the state's list, or -1 (none: no rows)
+    int focused_mod() const;     // its index in the state's list, or -1 (none: no rows, or a plugin's)
+    int focused_plugin() const;  // its index in the state's plugins, or -1
+    void render_plugin(Rml::Element* row, std::size_t j);
 
     Rml::Element* mHost;
     menu::PageHost& mShell;
@@ -87,7 +91,8 @@ private:
     Rml::Element* mHelp = nullptr;
     Rml::Element* mMore[2] = {};
     Rml::Element* mButtons[kButtons] = {};
-    std::vector<std::size_t> mOrder;  // the rows, as indexes into the state's list: the usable mods, then the rest
+    std::vector<std::size_t> mOrder;  // the rows, as indexes into the state's list: the usable mods, then the rest,
+                                      // then the plugins (kPlugin + an index into its plugins: mods_page.cpp)
     std::vector<Rml::Element*> mRows;
     std::vector<std::unique_ptr<ScopedEventListener>> mListeners;
     int mFocus = 0;     // a row (kept while a button has the focus: the summary goes on showing its note)

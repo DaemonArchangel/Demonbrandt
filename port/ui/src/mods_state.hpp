@@ -1,6 +1,8 @@
 // Written for Demon's Souls. The mods folder as the Mods screens show it (mods_window.cpp for Alpha UI, mods_page.cpp
 // for a look that draws the F1 menu's screens as its pages): the mods as read, in their order, and what turning one
 // on or off, moving it or fixing it does. Every change goes to the mods folder's order file at once (mods.hpp).
+// Under them, the mod profile's plugins (docs/143 section 8): a plugin is a program, so it loads only once the
+// player allowed that file, from a question that says what that means (ask_plugin).
 #pragma once
 
 #include "mods.hpp"
@@ -16,6 +18,7 @@ struct ModsState {
     std::filesystem::path dir;           // the mods folder; empty when this run keeps no data folder
     std::vector<mods::Mod> all;          // as read, in its order (the order file's), on or off
     std::vector<mods::Overlap> overlaps;  // among the mods that are on
+    std::vector<mods::Plugin> plugins;   // the mod profile's plugins that are on ([[natives]]), as they are now
     unsigned generation = 1;             // moves with every change the screens show
     bool lookAgain = false;              // read the folder again (the screen's update, not inside a press)
 
@@ -29,6 +32,9 @@ struct ModsState {
     static bool waiting(std::string* on);
     // Whether this session runs with the mod of that name.
     static bool in_use(const std::string& name);
+    // A plugin was allowed, or no longer is, since this state read the list (a question's answer comes after the
+    // press, so the screens read the list again in their update). Once a change.
+    bool consent_changed();
 
     void load();
     // The order file, as `all` says now; a note over the game when it can't be written.
@@ -43,6 +49,12 @@ struct ModsState {
     bool restart_needed() const;
     // all[i] is on, and this session doesn't run with it, or the other way round.
     bool pending(std::size_t i) const;
+    // plugins[j] is allowed and this session didn't load it, or the other way round.
+    bool plugin_pending(std::size_t j) const;
+    // A plugin is pending: a restart applies it (also while the mods are fixed: plugins come only with a profile).
+    bool plugins_restart_needed() const;
+    // Restart now shows: the list or a plugin differs from what this session runs with.
+    bool restart_shown() const;
 
     // all[i] moves past the next usable mod above (-1) or below (+1): where it went, or all.size() when it can't (the
     // mods are fixed, or it is at that end already). Saves.
@@ -52,11 +64,20 @@ struct ModsState {
     // all[i]'s loose files put in place (Problem::NotInPlace): "" when done, else why not. The folder is read again
     // after (lookAgain), and a note over the game says how it went.
     std::string fix(std::size_t i);
+    // plugins[j] selected: the question that allows it (it says what a plugin can do; allowing is the answer that
+    // says "I understand"), or the one that stops allowing it. The allowed list changes after the answer.
+    void ask_plugin(std::size_t j);
 
     // "3 of 4 mods on", "No mods yet"...
     std::string summary_line() const;
     // What all[i]'s note says when another mod on gives some of its files ("" when none does).
     std::string covered_by(std::size_t i) const;
+    // plugins[j]'s line in the list, and its whole note (the page's summary, the window's card).
+    std::string plugin_line(std::size_t j) const;
+    std::string plugin_note(std::size_t j) const;
+
+private:
+    unsigned mConsentSeen = 0;
 };
 
 // What the Mods screens tell a player new to mods, in "Good to know". Moving a mod names the buttons of the device the

@@ -560,10 +560,15 @@ A native plugin is a `.dll` (`.so` on Linux) with new code for the game, as PC g
 rule, a fix. A mod profile lists it (`[[natives]]`, section 2c). It runs on the PC with the player's rights, like any
 program, so **it loads only after the player allows that file**.
 
-- **Allowing a plugin:** the first start with it logs its SHA-256 and the line to add to
-  `<data folder>\plugins_allowed.txt` (`<SHA-256> <file name>`, one line a plugin, `#` for comments). A changed file
-  has another sum, so it must be allowed again. For now this file is the only way; a button in the Mods window may
-  come later.
+- **Allowing a plugin:** the Mods screens list the profile's plugins under "Plugins", each with where it stands: not
+  allowed yet, allowed (it loads after a restart), running, changed since it was allowed, or not there. Selecting one
+  that isn't allowed asks first, with a warning: a plugin is a program that runs with the player's rights and can
+  read, change or delete their files, so allow it only from people you trust; online play is off while it's on. The
+  focus starts on "Don't allow", and "I trust it" is the acknowledgement. Selecting an allowed one asks
+  whether to stop allowing it. Either answer changes `<data folder>\plugins_allowed.txt` (`<SHA-256> <file name>`, one
+  line a plugin, `#` for comments; the player's own lines stay), and Restart now shows until a restart applies it.
+  A changed file has another sum, so it must be allowed again: its row says so. The first start with a plugin not
+  allowed also logs its SHA-256 and the line to add by hand.
 - **When it loads:** at start, once the game's program is in memory and before any of its code runs. The game calls
   the plugin's `des_plugin_init` with a table of functions (`port/plugin/des_plugin.h`, the interface for plugin
   authors, versioned). Through it a plugin:
