@@ -112,6 +112,7 @@ jobs:
       # What players' PCs must have for the DLLs to load: Windows' own DLLs and FFmpeg's own, nothing else (a
       # libwinpthread-1.dll or libgcc_s_*.dll here would be missing on every player's PC). objdump comes from the
       # cross binutils; a cache hit skipped installing them, so install them for the check.
+      # avcodec imports swresample: FFmpeg's Opus decoder resamples with it, so swresample-*.dll ships with avcodec.
       - name: What the DLLs import
         run: |
           command -v x86_64-w64-mingw32-objdump >/dev/null || {
@@ -124,7 +125,7 @@ jobs:
             echo "$(basename "$dll"):"
             for imp in $(x86_64-w64-mingw32-objdump -p "$dll" | sed -n 's/^[[:space:]]*DLL Name: //p'); do
               case "${imp,,}" in
-                kernel32.dll|msvcrt.dll|bcrypt.dll|advapi32.dll|user32.dll|avutil-*.dll|avcodec-*.dll) echo "  $imp" ;;
+                kernel32.dll|msvcrt.dll|bcrypt.dll|advapi32.dll|user32.dll|avutil-*.dll|avcodec-*.dll|swresample-*.dll) echo "  $imp" ;;
                 *) echo "::error::$(basename "$dll") imports $imp, which players do not have"; bad=1 ;;
               esac
             done
