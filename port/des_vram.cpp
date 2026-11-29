@@ -62,6 +62,7 @@ extern "C" void des_ui_mods_early(void);   /* des_ui.h: the mods in use, found n
 extern "C" void des_ui_mods_split(void);   /* des_ui.h: stand-ins for mod textures bigger than the disc's */
 extern "C" void des_ui_mods_split_undo(const char* why);   /* des_ui.h: those taken back */
 extern "C" void des_ui_mods_merge(void);   /* des_ui.h: their shared param files merged (mods_merge.cpp) */
+extern "C" void des_ui_mods_sound(void);   /* des_ui.h: stand-ins for a mod's music in an open format */
 extern "C" unsigned long long des_ui_mods_largest_load(char* which, unsigned n);   /* des_ui.h (mods.cpp) */
 extern "C" void des_limit_loader_heap(const char* file, double mb, unsigned heap_mb);   /* des_limits.cpp */
 
@@ -174,6 +175,7 @@ extern "C" void des_vram_choose(void)
     des_ui_mods_split();   /* (before the game opens a file: its stand-ins go first in PS3_VFS_MODS) */
     des_ui_mods_merge();   /* (after it: a merged equipment piece goes before its stand-in, so the merge holds; that
                             *  file keeps its full textures) */
+    des_ui_mods_sound();   /* (before the game opens a file: its banks go first in PS3_VFS_MODS) */
     const char* mods = std::getenv("PS3_VFS_MODS");
     const bool modded = mods && *mods;
     s_modded = modded;

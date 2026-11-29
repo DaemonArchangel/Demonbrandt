@@ -299,6 +299,57 @@ the game's own files in place, or changes the program. That is the server's job:
   A texture mod with every map texture at twice the disc's size loads and draws in every world. A single file that
   needs more than about 204 MB unpacked still can't load; the log names it. Without mods, the game has a PS3's sizes.
 
+## 4a. Music in an open format
+
+The game's music is ATRAC3plus, in banks (`sound/<bank>.mowb`, one track per entry from 1 up). A mod can put a track
+there in an open format, with no converting:
+
+- **The file:** `sound/<bank>/<entry>.wav` in the mod's game-file folder, beside where the bank would be. For
+  example, `sound/ds_bgm_m01/1.wav` plays in place of the bank `ds_bgm_m01`'s first track.
+- **Formats:** WAV (16-bit, 24-bit or 32-bit PCM, or 32-bit float; 8 to 384 kHz; mono to 8 channels, the first two
+  played), FLAC, Ogg Vorbis and Opus. FLAC, Ogg and Opus play through FFmpeg's readers, `avformat-62.dll` and
+  `swresample-6.dll` beside the game (`libavformat.so.62` and `libswresample.so.6` on Linux).
+- **A file that can't play** (another kind of WAV, such as 8-bit or ADPCM; FLAC, Ogg or Opus without FFmpeg's
+  readers) gets no stand-in: the game's own track plays, and the log says why.
+- **The loop:** `sound/<bank>/<entry>.loop` (any case, also on Linux), one line: `none`, or `<start> <end>` in the
+  file's own samples, the end included. Without one, the track loops whole if the game's track looped.
+- **The rate:** the file is resampled to the track's (48 kHz for the game's music). A file whose sound changes part
+  way (a chained Ogg) is resampled anew for each part.
+
+At each start, every bank with such a file is written again, with a stand-in for each track: the game's own track
+header with the new length and loop, and the file's name. The bank is the first mod's that has it, else the game
+update's (the Japanese and Asian discs' 1.04), else the disc's; it keeps the disc's layout (each file at a 16-byte
+boundary). The game plays the stand-in as its own track; the runtime (ps3recomp `cellAtrac.c`, `atrac_host.c`) reads
+the file in its place. The log has a `[mods] music:` line for each track, and one for each file it can't use, with
+the reason.
+
+- **Where:** `<data folder>\mod_sound\files-<process id>`, read ahead of the mods. Each running game has its own
+  folder, so two games started from one data folder (a local co-op test) don't write over each other's banks. At
+  each start the folders of games no longer running are removed, and with mods or their music off, this game's too:
+  only the banks and the `.part` files they are written through, never anything else.
+- **`DES_MODS_MUSIC_DIR`:** a folder of its own. It is used when it is empty or was made by the port before (it holds
+  `mod_sound.txt`); a folder with other files in it isn't used at all, and the game's tracks play.
+
+## 4b. Movies in an open format
+
+A mod can put a movie in place of one of the game's (`movie/<name>.pam`) with no converting: `movie/<name>.webm`
+beside where the game's would be, for example `movie/ds_title.webm` for the one behind the title menu.
+
+- **Formats:** WebM with VP9 or VP8 pictures and Opus or Vorbis sound. No H.264, AAC or MP4.
+- **The name on Linux:** the game's movie's name in its case, with `.webm` in lowercase (`movie/ds_title.webm`, not
+  `movie/DS_TITLE.webm` or `movie/ds_title.WEBM`). The Mods window lists a name the game won't find among the files
+  the game never opens.
+- **Size:** any. Each picture is scaled to the game's movie's size (1280x720), so the game's buffers fit; a
+  1280x720 file is shown as it is.
+- **Sound:** made 48 kHz stereo; a file with no sound plays silence with its pictures. The movie ends once its
+  sound has played too.
+- **Timing:** each picture shows when its timestamp says, so a file with a varying frame rate, or no frame rate in
+  its header, keeps in step with its sound. Full-range pictures keep their blacks and whites.
+- **What it needs:** FFmpeg's readers beside the game, as for music in an open format (section 4a). Without them, or
+  when the file can't be played, the game's movie plays, and the log says why.
+
+The log has `[cellSail] ... in its place` and a `[sail_movie]` line with the file's size and the size it is shown at.
+
 ## 4e. Textures bigger than the disc's
 
 - **What happens:** at each start, a mod's texture that is bigger than the disc's texture of the same name goes to
@@ -427,6 +478,8 @@ Tested with published mods:
 | `DES_SOUND_BANKS_FILL=<1-16>` | Tests: stand-ins take that many of the game's 16 character sound bank slots at the first load, so the slots past 16 are used with fewer characters (with them off, it shows what a full table does). |
 | `DES_CORERES_MB=<12-...>` | The file loader's heap of that size, with or without mods (12: the game's own; the most is what the window has left). |
 | `DES_MEMSTAT=1` | Logs how full the game's heaps get, the video memory heap (LOCAL) and the file loader's (CORERES) among them. |
+| `DES_MODS_MUSIC=0` | The mods' banks as they are: no stand-ins for their music in an open format (section 4a). |
+| `DES_MODS_MUSIC_DIR=<folder>` | Writes the banks with stand-ins there in place of `<data folder>\mod_sound`: an empty folder, or one the port made (section 4a). |
 | `DES_UI_OPEN=mods` | Opens the Mods window at start (for screenshots, with `DES_UI_KEYS` and `DES_UI_SHOT`). |
 
 `port/ui/tests/mods_check.cpp` (CI, Windows and Linux) checks the look and gameplay rules, where a mod's files are
@@ -444,6 +497,10 @@ ID is taken; rows only renamed; made-up files that would loop or copy the same b
 starts in made-up folders: a mod's names in another case than the disc's, a file that couldn't be written and one
 merged without the param layouts (both tried again at the next start), `DES_MODS_MERGE=0`, a file that can't be
 merged, and a repacked copy of the disc's file (what the Mods window's notes come from).
+`port/ui/tests/mods_sound_check.cpp` (CI, Windows and Linux) writes a made-up bank again with a stand-in for a made-up
+WAV and checks its header, loop, length, the bank's index and its layout; the WAVs and FLAC with no stand-in; the
+folders kept and removed (a given folder with other files left alone, a running game's kept); and a movie's name in a
+case Linux doesn't find.
 `port/ui/tests/mods_split_check.cpp` (CI, Windows and Linux) splits made-up files: the texture pack's hash against
 ps3recomp's values, a bigger texture cut to the disc's size with its own smaller levels, the textures left as they
 are (the disc's size, cube maps, not DXT, not on the disc), the store's DDS, an archive's entries at 16-byte

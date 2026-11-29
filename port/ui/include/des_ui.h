@@ -62,6 +62,10 @@ void des_ui_mods_split(void);
 /* What des_ui_mods_split set, taken back: the renderer this start runs has no texture pack (why), so the game
  * loads the mods' textures whole, as before. Before the game opens a file. */
 void des_ui_mods_split_undo(const char* why);
+/* A mod's music in an open format (mods_sound.cpp, docs/184 stage 4a): the
+ * banks with stand-ins, ahead of the mods in PS3_VFS_MODS. For des_vram.cpp,
+ * after des_ui_mods_early. A build without the UI does nothing. */
+void des_ui_mods_sound(void);
 
 /* Setup's screens alone (ps3_title_window_only_init), in place of
  * des_ui_early_init: settings.ini, the overlay and setup's start screen, whose
