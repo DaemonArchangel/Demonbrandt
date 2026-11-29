@@ -291,6 +291,10 @@ the game's own files in place, or changes the program. That is the server's job:
   - **A bigger file loader heap.** The game loads each file whole into a 12.25 MB heap, so a texture file bigger
     than that never finishes loading (the loading screen stays up). With mods it is 64 MB, or the mods' largest file
     plus 8 MB, up to what the window has left: about 212 MB.
+  - **Twice the sound engine's limits** (800 cues, 60 bank sets and 800 emitters at once), and **sound for 46 kinds
+    of character at once** in place of 16. In the game a 17th kind of character in an area has no sound effects, and
+    a mod that adds enemies reaches that soon (1-3 has 11 with no mods). The port adds 30 slots past the game's 16,
+    used only when those are full; the log names each bank that takes one.
 
   A texture mod with every map texture at twice the disc's size loads and draws in every world. A single file that
   needs more than about 204 MB unpacked still can't load; the log names it. Without mods, the game has a PS3's sizes.
@@ -419,7 +423,8 @@ Tested with published mods:
 | `DES_VRAM_MB=<256-512>` | Video memory of that size, with or without mods (256: a PS3's, to compare). |
 | `DES_SYSMEM_MB=<256-511>` | The game's memory window of that size, with or without mods (256: a PS3's). |
 | `DES_MODS_HEAPS=0` | The game's own heap sizes with mods on (the window, video memory and the file loader's heap still grow). The sound engine's limits stay the game's too. |
-| `DES_MODS_SOUND=0` | The sound engine's own limits with mods on (400 cues, 30 bank sets, 400 emitters at once, not twice that). |
+| `DES_MODS_SOUND=0` | The sound engine's own limits with mods on (400 cues, 30 bank sets, 400 emitters at once, not twice that), and 16 kinds of character with sound. |
+| `DES_SOUND_BANKS_FILL=<1-16>` | Tests: stand-ins take that many of the game's 16 character sound bank slots at the first load, so the slots past 16 are used with fewer characters (with them off, it shows what a full table does). |
 | `DES_CORERES_MB=<12-...>` | The file loader's heap of that size, with or without mods (12: the game's own; the most is what the window has left). |
 | `DES_MEMSTAT=1` | Logs how full the game's heaps get, the video memory heap (LOCAL) and the file loader's (CORERES) among them. |
 | `DES_UI_OPEN=mods` | Opens the Mods window at start (for screenshots, with `DES_UI_KEYS` and `DES_UI_SHOT`). |

@@ -9,6 +9,7 @@ DES_REGION_ADDR(0x00013874, 0x0001473C)  /* data kOnlineTagCases */
 DES_REGION_ADDR(0x0001BB38, 0x0001C708)  /* hook des_dbgmenu_hook: the frame function's emptied debug menu call (0x00015A50 is a blr) */
 DES_REGION_ADDR(0x00020F44, 0x00021B2C)  /* hook des_dbgmenu_hook: create_debug_menu (0x00015A58) has returned the menu */
 DES_REGION_ADDR(0x00023750, 0x00024338)  /* call */
+DES_REGION_ADDR(0x00028ED8, 0x00029AC0)  /* call des_sound_banks: the bank's name (string, format, ID) */
 DES_REGION_ADDR(0x0002F270, 0x0002FE58)  /* hook des_vram_heap: lis r3,0x0F80, LOCAL's size */
 DES_REGION_ADDR(0x0003167C, 0x00032264)  /* hook des_heap_size: MO's lis, the size it takes */
 DES_REGION_ADDR(0x000316C4, 0x000322AC)  /* hook des_heap_size: MO's lis, its arena's size */
@@ -240,8 +241,14 @@ DES_REGION_ADDR(0x003A596C, 0x003A6734)  /* hook des_net_replay */
 DES_REGION_ADDR(0x003A5CA8, 0x003A6A70)  /* hook des_net_show */
 DES_REGION_ADDR(0x003A5EA0, 0x003A6C68)  /* hook des_net_replay */
 DES_REGION_ADDR(0x003D42BC, 0x003D509C)  /* hook des_twist_rate */
+DES_REGION_ADDR(0x003D8520, 0x003D9300)  /* call des_sound_banks: a loaded bank by name */
+DES_REGION_ADDR(0x003D8968, 0x003D9748)  /* call des_sound_banks: a bank's release */
+DES_REGION_ADDR(0x003D8B40, 0x003D9920)  /* call des_sound_banks: a bank's load (name, bank set) */
 DES_REGION_ADDR(0x003DBA18, 0x003DC7F8)  /* call */
 DES_REGION_ADDR(0x003DBBB0, 0x003DC990)  /* call */
+DES_REGION_ADDR(0x003DE9C8, 0x003DF7A8)  /* hook des_sound_bank_hook: cmplwi r0,8998, a sound bank's release */
+DES_REGION_ADDR(0x003DEC20, 0x003DFA00)  /* hook des_sound_bank_hook: lwz r3,0x14(r31), the sound module's teardown */
+DES_REGION_ADDR(0x003DEF18, 0x003DFCF8)  /* hook des_sound_bank_hook: lwz r3,0x14(r31), its other teardown */
 DES_REGION_ADDR(0x003DF134, 0x003DFF14)  /* hook des_limit_hook: cmplwi r0,8998, a sound bank ID */
 DES_REGION_ADDR(0x003DF2DC, 0x003E00BC)  /* hook des_limit_hook: cmpwi r27,0, no sound bank slot */
 DES_REGION_ADDR(0x003E2DF0, 0x003E3BD0)  /* hook des_sun_gate */
@@ -390,6 +397,7 @@ DES_REGION_ADDR(0x008FD2A8, 0x008FED20)  /* call */
 DES_REGION_ADDR(0x009052D8, 0x00906D50)  /* call kSpellStepFn */
 DES_REGION_ADDR(0x0090FCD0, 0x00911748)  /* call */
 DES_REGION_ADDR(0x009E0148, 0x009E1BC0)  /* call */
+DES_REGION_ADDR(0x00A34C48, 0x00A366C0)  /* call des_sound_banks: the module's heap check */
 DES_REGION_ADDR(0x00A36220, 0x00A37C98)  /* call */
 DES_REGION_ADDR(0x00A6B2F8, 0x00A6CD70)  /* hook des_coop_hook: the game's Lua reader (scripts edited for co-op) */
 DES_REGION_ADDR(0x00A7CC60, 0x00A7E6D8)  /* hook + call des_luaheap: a new Lua state */
@@ -403,6 +411,7 @@ DES_REGION_ADDR(0x00A8CBF0, 0x00A8E668)  /* call */
 DES_REGION_ADDR(0x00A941F8, 0x00A95C70)  /* call */
 DES_REGION_ADDR(0x00A9DD58, 0x00A9F7D0)  /* hook des_game_error */
 DES_REGION_ADDR(0x00AC8078, 0x00AC9AF0)  /* boot patch (apply_boot_patches.py) */
+DES_REGION_ADDR(0x00B39FD0, 0x00B3BA48)  /* call des_sound_banks: the sound module's heap */
 DES_REGION_ADDR(0x00B495B8, 0x00B4B030)  /* call */
 DES_REGION_ADDR(0x00B5CFA0, 0x00B5EA18)  /* call */
 DES_REGION_ADDR(0x00B5D2F8, 0x00B5ED70)  /* call */

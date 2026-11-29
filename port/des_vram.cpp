@@ -308,6 +308,8 @@ extern "C" void des_mods_textures_route(void)
 /* The sound engine's limits with mods on (see the top): from ps3_title_options_init, once the program is in guest
  * memory and the disc is known, before the game reads the text. Each number gets its first digit doubled in place
  * ("400" to "800", "30" to "60"), only where the text is what the game ships. */
+static int s_bank_sets = 30;   /* the sound engine's, once des_mods_sound_init has run */
+
 extern "C" void des_mods_sound_init(void)
 {
     if (!s_modded) return;
@@ -339,6 +341,10 @@ extern "C" void des_mods_sound_init(void)
             }
     }
     for (const Num& n : kNums) vm_write8(n.at, uint8_t(n.mods));
+    s_bank_sets = 60;
     std::fprintf(stderr, "[des] the sound engine's limits, for the mods: 800 cues, 60 bank sets, 800 emitters "
                  "(DES_MODS_SOUND=0 keeps the game's)\n");
 }
+
+/* For des_sound_banks.cpp: 60 when the bank sets were doubled (its slots past the game's 16 use sets 30-59). */
+extern "C" int des_mods_bank_sets(void) { return s_bank_sets; }
