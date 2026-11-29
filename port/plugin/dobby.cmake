@@ -6,7 +6,7 @@
 # its CMake assembles every architecture's files, so an x86-64 Linux build fails on the arm64 ones.
 # dobby_closure_stubs.cc stands in for them; DobbyHook never calls them. On Windows its own Windows files predate the
 # rest of it and don't compile: dobby_windows/ has this project's versions of the three files (tested: hook, call,
-# unhook on Windows x64).
+# unhook on Windows x64). Its Linux process runtime and code patch don't compile either: dobby_linux/ has ours.
 # Its symbol resolver is off: plugins find functions through the lift's table, and it carries Apple's headers.
 include(FetchContent)
 
@@ -48,6 +48,17 @@ if((WIN32 OR (UNIX AND NOT APPLE)) AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_SYS
         target_link_libraries(dobby_static PRIVATE psapi)
         target_compile_options(dobby_static PRIVATE -Wno-everything)
     else()
+        set(_dl "${CMAKE_CURRENT_LIST_DIR}/dobby_linux")
+        foreach(_f IN LISTS _dobby_src)
+            if(_f MATCHES "(code-patch-tool-posix|Linux/ProcessRuntime)[.]cc$")
+                set_source_files_properties(${_f} TARGET_DIRECTORY dobby_static PROPERTIES HEADER_FILE_ONLY ON)
+            endif()
+            if(_f MATCHES "logging[.]cc$")   # (it calls gettimeofday without its header)
+                set_source_files_properties(${_f} TARGET_DIRECTORY dobby_static PROPERTIES
+                    COMPILE_OPTIONS "-include;sys/time.h")
+            endif()
+        endforeach()
+        target_sources(dobby_static PRIVATE "${_dl}/code-patch-tool-posix.cc" "${_dl}/ProcessRuntime.cc")
         target_compile_options(dobby_static PRIVATE -w)
     endif()
     set(DES_PLUGINS_HOOKS ON)

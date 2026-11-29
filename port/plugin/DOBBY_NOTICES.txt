@@ -1,7 +1,8 @@
 Dobby (https://github.com/jmpews/Dobby, commit 5dfc8546954ce3b3198132ab13fddb89ee92cdd7) is compiled into this
 program for native plugins' hooks, under the Apache License 2.0 (LICENSE beside this file). On Windows its own
 Windows files (platform-windows.cc, code-patch-tool-windows.cc, Windows/ProcessRuntime.cc) are replaced by this
-project's (port/plugin/dobby_windows/). Its assembly is not built on any system (port/plugin/dobby_closure_stubs.cc
+project's (port/plugin/dobby_windows/), and on Linux its Linux/ProcessRuntime.cc and code-patch-tool-posix.cc are
+replaced by this project's (port/plugin/dobby_linux/). Its assembly is not built on any system (port/plugin/dobby_closure_stubs.cc
 stands in for it). Nothing else in it is changed.
 
 Its source/Backend/UserMode/ExecMemory/clear-cache-tool-all.c is from LLVM's compiler-rt, under the Apache
