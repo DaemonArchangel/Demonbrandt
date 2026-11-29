@@ -37,11 +37,14 @@ env:
   LIBUSB_SHA256: fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf
 
 jobs:
-  # FFmpeg for the Windows host's movies: libavcodec with only the MPEG-2 video decoder and its parser, and
-  # libavutil, as DLLs beside des_host.exe (avcodec-62.dll, avutil-60.dll); the runtime opens them when a movie
-  # starts (PS3RECOMP_FFMPEG_RUNTIME), else Windows' own decoder, which needs the Microsoft Store's MPEG-2 Video
-  # Extension. Built here, on Linux, with mingw-w64's cross compiler, from the same release as host-linux's: LGPL
-  # 2.1 or later, nothing from the system, Windows' own threads (no winpthread DLL) and GCC's runtime linked in. The
+  # FFmpeg for the Windows host's movies and mods' sound files: libavcodec with only the MPEG-2 video decoder and its
+  # parser, and for mods the open formats' (VP8, VP9, Opus, Vorbis, FLAC, PCM), libavformat with only their readers
+  # (WebM/Matroska, Ogg, FLAC, WAV; files only, no network), libswresample and libavutil, as DLLs beside
+  # des_host.exe (avcodec-62.dll, avformat-62.dll, swresample-6.dll, avutil-60.dll). The runtime opens them when a
+  # movie starts or a mod's sound file plays (PS3RECOMP_FFMPEG_RUNTIME); without them the movies use Windows' own
+  # decoder, which needs the Microsoft Store's MPEG-2 Video Extension, and a mod's FLAC, Ogg or Opus is silent.
+  # Built here, on Linux, with mingw-w64's cross compiler, from the same release as host-linux's: LGPL 2.1 or later,
+  # nothing from the system, Windows' own threads (no winpthread DLL) and GCC's runtime linked in. The
   # DLLs import only Windows' own DLLs (the check below); their C runtime is msvcrt.dll, which every Windows has.
   # Only FFmpeg's own functions cross between them and the host, never a C runtime object.
   ffmpeg-windows:
@@ -56,7 +59,7 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.FFMPEG_DIR }}
-          key: ffmpeg-windows-${{ env.FFMPEG_SHA256 }}-mingw-ubuntu-24.04-v2
+          key: ffmpeg-windows-${{ env.FFMPEG_SHA256 }}-mingw-ubuntu-24.04-v3
 
       - name: Install the cross compiler
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
@@ -65,8 +68,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 nasm
           x86_64-w64-mingw32-gcc-win32 --version | head -n 1
 
-      # The Linux host's options (--disable-everything, then the decoder and the parser), for mingw32, with the win32
-      # thread model's compiler.
+      # The Linux host's options (--disable-everything, then the decoders, parsers and readers), for mingw32, with the
+      # win32 thread model's compiler.
       - name: Build FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: |
@@ -78,8 +81,10 @@ jobs:
           tar xf ffmpeg.tar.xz
           cd "ffmpeg-$FFMPEG_VERSION"
           opts=(--enable-shared --disable-static --disable-programs --disable-doc --disable-autodetect
-                --disable-network --disable-everything --disable-avdevice --disable-avformat --disable-avfilter
-                --disable-swscale --disable-swresample --enable-decoder=mpeg2video --enable-parser=mpegvideo)
+                --disable-network --disable-everything --disable-avdevice --disable-avfilter --disable-swscale
+                --enable-decoder=mpeg2video,vp8,vp9,opus,vorbis,flac,pcm_s16le,pcm_s24le,pcm_f32le
+                --enable-parser=mpegvideo,vp8,vp9,opus,vorbis,flac
+                --enable-demuxer=matroska,ogg,flac,wav --enable-protocol=file)
           cross=(--enable-cross-compile --target-os=mingw32 --arch=x86_64 --cross-prefix=x86_64-w64-mingw32-
                  --cc=x86_64-w64-mingw32-gcc-win32 --enable-w32threads --extra-ldflags=-static-libgcc)
           ./configure --prefix="$FFMPEG_DIR" "${opts[@]}" "${cross[@]}" | tee configure.txt
@@ -90,7 +95,7 @@ jobs:
           mkdir -p "$FFMPEG_DIR/share/licenses/ffmpeg"
           cp COPYING.LGPLv2.1 LICENSE.md CREDITS "$FFMPEG_DIR/share/licenses/ffmpeg/"
           {
-            echo "FFmpeg $FFMPEG_VERSION, unchanged: libavcodec and libavutil, LGPL 2.1 or later."
+            echo "FFmpeg $FFMPEG_VERSION, unchanged: libavcodec, libavformat, libswresample and libavutil, LGPL 2.1 or later."
             echo "Source: ffmpeg-$FFMPEG_VERSION.tar.xz at https://github.com/JonathanDC64/Soulbrandt/releases/tag/third-party-sources,"
             echo "the same archive as https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz (SHA-256 $FFMPEG_SHA256)."
             echo "Configured with: ./configure ${opts[*]} ${cross[*]}"
@@ -104,21 +109,23 @@ jobs:
           path: ${{ env.FFMPEG_DIR }}
           key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
 
-      # What players' PCs must have for the DLLs to load: Windows' own DLLs and avutil, nothing else (a
+      # What players' PCs must have for the DLLs to load: Windows' own DLLs and FFmpeg's own, nothing else (a
       # libwinpthread-1.dll or libgcc_s_*.dll here would be missing on every player's PC). objdump comes from the
       # cross binutils; a cache hit skipped installing them, so install them for the check.
+      # avcodec imports swresample: FFmpeg's Opus decoder resamples with it, so swresample-*.dll ships with avcodec.
       - name: What the DLLs import
         run: |
           command -v x86_64-w64-mingw32-objdump >/dev/null || {
             sudo apt-get update; sudo apt-get install -y --no-install-recommends binutils-mingw-w64-x86-64; }
           ls -la "$FFMPEG_DIR/bin"
           bad=0
-          for dll in "$FFMPEG_DIR"/bin/avcodec-*.dll "$FFMPEG_DIR"/bin/avutil-*.dll; do
+          for dll in "$FFMPEG_DIR"/bin/avcodec-*.dll "$FFMPEG_DIR"/bin/avformat-*.dll "$FFMPEG_DIR"/bin/swresample-*.dll \
+                     "$FFMPEG_DIR"/bin/avutil-*.dll; do
             [ -f "$dll" ] || { echo "::error::no $(basename "$dll")"; bad=1; continue; }
             echo "$(basename "$dll"):"
             for imp in $(x86_64-w64-mingw32-objdump -p "$dll" | sed -n 's/^[[:space:]]*DLL Name: //p'); do
               case "${imp,,}" in
-                kernel32.dll|msvcrt.dll|bcrypt.dll|advapi32.dll|user32.dll|avutil-*.dll) echo "  $imp" ;;
+                kernel32.dll|msvcrt.dll|bcrypt.dll|advapi32.dll|user32.dll|avutil-*.dll|avcodec-*.dll|swresample-*.dll) echo "  $imp" ;;
                 *) echo "::error::$(basename "$dll") imports $imp, which players do not have"; bad=1 ;;
               esac
             done
@@ -389,6 +396,14 @@ jobs:
           cmake --build build/host --target mods_check
           build/host/ui/mods_check.exe
 
+      # mods_merge.cpp on its own (port/ui/tests/mods_merge_check.cpp): made-up param files merged from made-up mods,
+      # value by value (docs/143 section 4d). Linux runs it below.
+      - name: Mods' param files merged
+        shell: bash
+        run: |
+          cmake --build build/host --target mods_merge_check
+          build/host/ui/mods_merge_check.exe
+
       # The menus' keys on their own (port/ui/tests/input_map_check.cpp): a pad's buttons as keys with the menu
       # chord's rule, each key's command in the F1 menu, what is held, the prompts' buttons. Linux runs it below.
       - name: The menus' keys
@@ -502,7 +517,7 @@ jobs:
           mkdir -p dist/host/licenses
           cp build/host/des_host.exe build/host/des_host.map dist/host/
           ff="$RUNNER_TEMP/ffmpeg"
-          for lib in avcodec avutil; do
+          for lib in avcodec avformat swresample avutil; do
             maj=$(cat "$ff/include/lib$lib/"version*.h | tr -d '\r' \
               | sed -n "s/^#define LIB${lib^^}_VERSION_MAJOR *\([0-9]*\)$/\1/p")
             [ -n "$maj" ] || { echo "::error::no major version for lib$lib"; exit 1; }
@@ -601,9 +616,10 @@ jobs:
   #   - vkd3d built from its pinned source and shipped beside it, found through RUNPATH $ORIGIN; it opens the Vulkan
   #     loader at run time the same way.
   # The compiler is LLVM's own 22.1.8 Linux build, the one setup uses for the game part (docs/86; llvm-archive.yml
-  # checks its attestation and signature, this job its size and SHA-256). For the movies, FFmpeg's libavcodec and
-  # libavutil go beside it too, built from FFmpeg's release with only the MPEG-2 video decoder and its parser
-  # (LGPL); the runtime opens them when a movie starts (PS3RECOMP_FFMPEG_RUNTIME).
+  # checks its attestation and signature, this job its size and SHA-256). For the movies and mods' sound files,
+  # FFmpeg's libavcodec, libavformat, libswresample and libavutil go beside it too, built from FFmpeg's release with
+  # only the MPEG-2 video decoder and the open formats' decoders and readers (LGPL); the runtime opens them when a
+  # movie starts or a mod's sound file plays (PS3RECOMP_FFMPEG_RUNTIME).
   host-linux:
     name: des_host (Linux, clang 22.1.8, libc++, SDL3 in it, vkd3d beside it)
     runs-on: ubuntu-22.04
@@ -710,9 +726,10 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.FFMPEG_DIR }}
-          key: host-linux-ffmpeg-${{ env.FFMPEG_SHA256 }}-ubuntu-22.04-v2
+          key: host-linux-ffmpeg-${{ env.FFMPEG_SHA256 }}-ubuntu-22.04-v3
 
-      # Only what the movies use: libavcodec with the MPEG-2 video decoder and its parser, and libavutil. LGPL 2.1
+      # Only what the movies and mods' sound files use: libavcodec with the MPEG-2 video decoder and its parser and the
+      # open formats' decoders, libavformat with only their readers (files only), libswresample and libavutil. LGPL 2.1
       # or later (configure must say so: no --enable-gpl, --enable-version3 or --enable-nonfree), and nothing from
       # the system (--disable-autodetect). Its licence, and a note with the source and the configure options, go
       # with the libraries.
@@ -727,8 +744,10 @@ jobs:
           tar xf ffmpeg.tar.xz
           cd "ffmpeg-$FFMPEG_VERSION"
           opts=(--enable-shared --disable-static --disable-programs --disable-doc --disable-autodetect
-                --disable-network --disable-everything --disable-avdevice --disable-avformat --disable-avfilter
-                --disable-swscale --disable-swresample --enable-decoder=mpeg2video --enable-parser=mpegvideo)
+                --disable-network --disable-everything --disable-avdevice --disable-avfilter --disable-swscale
+                --enable-decoder=mpeg2video,vp8,vp9,opus,vorbis,flac,pcm_s16le,pcm_s24le,pcm_f32le
+                --enable-parser=mpegvideo,vp8,vp9,opus,vorbis,flac
+                --enable-demuxer=matroska,ogg,flac,wav --enable-protocol=file)
           ./configure --prefix="$FFMPEG_DIR" "${opts[@]}" | tee configure.txt
           grep -qx 'License: LGPL version 2.1 or later' configure.txt \
             || { echo "::error::FFmpeg is not configured as LGPL 2.1 or later"; exit 1; }
@@ -737,7 +756,7 @@ jobs:
           mkdir -p "$FFMPEG_DIR/share/licenses/ffmpeg"
           cp COPYING.LGPLv2.1 LICENSE.md CREDITS "$FFMPEG_DIR/share/licenses/ffmpeg/"
           {
-            echo "FFmpeg $FFMPEG_VERSION, unchanged: libavcodec and libavutil, LGPL 2.1 or later."
+            echo "FFmpeg $FFMPEG_VERSION, unchanged: libavcodec, libavformat, libswresample and libavutil, LGPL 2.1 or later."
             echo "Source: ffmpeg-$FFMPEG_VERSION.tar.xz at https://github.com/JonathanDC64/Soulbrandt/releases/tag/third-party-sources,"
             echo "the same archive as https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz (SHA-256 $FFMPEG_SHA256)."
             echo "Configured with: ./configure ${opts[*]}"
@@ -969,6 +988,12 @@ jobs:
           cmake --build build/host --target mods_check
           build/host/ui/mods_check
 
+      # Mods' param files merged, as on Windows above.
+      - name: Mods' param files merged
+        run: |
+          cmake --build build/host --target mods_merge_check
+          build/host/ui/mods_merge_check
+
       # The menus' keys, as on Windows above.
       - name: The menus' keys
         run: |
@@ -1040,7 +1065,7 @@ jobs:
             patchelf --set-rpath '$ORIGIN' "dist/host-linux/$so"
           done
           # FFmpeg's under the names the runtime opens, the majors its headers name (libavcodec.so.62, ...).
-          for lib in avcodec avutil; do
+          for lib in avcodec avformat swresample avutil; do
             maj=$(cat "$FFMPEG_DIR/include/lib$lib/"version*.h \
               | sed -n "s/^#define LIB${lib^^}_VERSION_MAJOR *\([0-9]*\)$/\1/p")
             [ -n "$maj" ] || { echo "::error::no major version for lib$lib"; exit 1; }

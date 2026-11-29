@@ -813,6 +813,34 @@ x.y = 1
                    "DES_MODS_PROFILE with no file: " + env("PS3_VFS_MODS"))});
     });
 
+    // ---- Param files two mods have: merged (mods_merge.cpp), so not "covered" ----
+    run("merged_files", [](const fs::path& t) {
+        const fs::path usr = t / "game" / "PS3_GAME" / "USRDIR";
+        write(usr / "param" / "gameparam" / "gameparamna.parambnd.dcx");
+        write(usr / "param" / "drawparam" / "m01_fogbank.param");
+        ps3_setenv("PS3_VFS_ROOT", utf8(t / "game").c_str());
+        write(t / "mods" / "A" / "param" / "gameparam" / "gameparamna.parambnd.dcx");
+        write(t / "mods" / "B" / "Param" / "GameParam" / "GameParamNA.parambnd.dcx");
+        write(t / "mods" / "B" / "menu" / "m.tpf");
+        write(t / "mods" / "C" / "menu" / "m.tpf");
+        const std::vector<Mod> all_ = scan(t / "mods", "");
+        const std::vector<std::string> c = conflicts(all_);
+        const std::vector<Overlap> o = overlaps(all_);   // C's menu file covered by B; the param file merged
+        const bool known = merged_file("param/gameparam/gameparamna.parambnd.dcx") &&
+                           merged_file("PARAM/DRAWPARAM/m01_fogbank.param");
+        const bool notKnown = !merged_file("param/gameparam/new.parambnd.dcx") && !merged_file("menu/m.tpf") &&
+                              !merged_file("param/gameparam/gameparamna.parambnd.dcx.bak");
+        ps3_setenv("PS3_VFS_ROOT", "");
+        const bool noGame = !merged_file("param/gameparam/gameparamna.parambnd.dcx");   // (no game folder known)
+        return all({expect(known, "a game's param file not merged"), expect(notKnown, "another file merged"),
+            expect(noGame, "merged with no game folder known"),
+            expect(c == std::vector<std::string>{"menu/m.tpf: B, C",
+                                                 "param/gameparam/gameparamna.parambnd.dcx: A, B (merged)"},
+                "conflicts: " + join(c, " / ")),
+            expect(o.size() == 1 && o[0].covered == "C" && o[0].by == "B" && o[0].files == 1,
+                "overlaps: " + std::to_string(o.size()))});
+    });
+
     fs::remove_all(g_root, ec);
     std::printf("mods_check: %d passed, %d failed\n", g_passed, g_failed);
     return g_failed ? 1 : 0;

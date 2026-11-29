@@ -455,6 +455,17 @@ bool game_opens(const std::string& relIn) {
     return game.endings.count(last_ending(rel.substr(rel.rfind('/') + 1))) != 0;
 }
 
+bool merged_file(const std::string& relIn) {
+    const std::string rel = lower(relIn);
+    const bool params = starts_with(rel, "param/") &&
+                        (ends_with(rel, ".parambnd") || ends_with(rel, ".parambnd.dcx") || ends_with(rel, ".param"));
+    const bool text = starts_with(rel, "msg/") && (ends_with(rel, ".msgbnd") || ends_with(rel, ".msgbnd.dcx"));
+    const bool parts = starts_with(rel, "parts/") && (ends_with(rel, ".partsbnd") || ends_with(rel, ".partsbnd.dcx"));
+    if (!params && !text && !parts) return false;
+    std::lock_guard<std::mutex> lock(sGameLock);
+    return game_files().paths.count(rel) != 0;   // (merged against the game's file: a new file isn't)
+}
+
 std::string unused_note(const Mod& m) {
     if (m.unusedFiles == 0) return {};
     const bool one = m.unusedFiles == 1;
@@ -731,7 +742,7 @@ std::vector<std::string> conflicts(const std::vector<Mod>& mods, std::size_t max
             out.push_back("...");
             break;
         }
-        out.push_back(file + ": " + join(names, ", "));
+        out.push_back(file + ": " + join(names, ", ") + (merged_file(file) ? " (merged)" : ""));
     }
     return out;
 }
@@ -739,7 +750,8 @@ std::vector<std::string> conflicts(const std::vector<Mod>& mods, std::size_t max
 std::vector<Overlap> overlaps(const std::vector<Mod>& mods) {
     std::map<std::pair<std::string, std::string>, std::size_t> count;   // (covered, by) -> files
     for (const auto& [file, names] : owners_of(mods))
-        for (std::size_t k = 1; k < names.size(); ++k) ++count[{names[k], names[0]}];
+        if (!merged_file(file))   // (merged: each mod's changes are used, where they don't clash)
+            for (std::size_t k = 1; k < names.size(); ++k) ++count[{names[k], names[0]}];
     std::vector<Overlap> out;
     for (const Mod& m : mods)   // (in the mods' order)
         for (const auto& [pair, files] : count)

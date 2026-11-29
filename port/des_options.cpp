@@ -178,6 +178,7 @@ extern "C" void des_hud_init(void);            /* des_hud.cpp: DES_HUD_SIZE, the
 extern "C" void des_luaheap_init(void);        /* des_luaheap.cpp: room for Lua when its heap is full */
 extern "C" void des_memstat_init(void);        /* des_memstat.cpp: DES_MEMSTAT, how full the game's heaps get */
 extern "C" void des_memstat_report(const char* why);   /* des_memstat.cpp: its table now (off: the first time only) */
+extern "C" void des_limit_game_error(const char* file, int line, const char* msg);   /* des_limits.cpp */
 extern "C" void des_route_init(void);         /* des_route.cpp: DES_ROUTE */
 extern "C" void des_route_on_flip(void);       /* des_route.cpp: its game clock and steps */
 extern "C" void des_route_on_open(const char* path);   /* des_route.cpp: a level's script opening (continue) */
@@ -2961,10 +2962,11 @@ extern "C" void des_game_error(ppu_context* ctx, uint32_t)
 {
     static std::atomic<unsigned> s_count{0};
     const unsigned k = ++s_count;
-    if (k > 32 && k % 100) return;
     char file[160], msg[256];
     guest_text((uint32_t)ctx->gpr[3], file, sizeof file);
     guest_text((uint32_t)ctx->gpr[5], msg, sizeof msg);
+    des_limit_game_error(file, (int)(int32_t)ctx->gpr[4], msg);   /* (the problem report's "Limits reached" line) */
+    if (k > 32 && k % 100) return;
     fprintf(stderr, "[des] game error #%u: %s:%d: %s (called from %08X)\n", k, file, (int)(int32_t)ctx->gpr[4], msg,
             (uint32_t)ctx->lr);
     des_memstat_report("a game error");   /* (DES_MEMSTAT) a full heap ends in this report */
@@ -3822,6 +3824,7 @@ extern "C" int des_prework_shaders_part(const char* game, const char* eboot, uns
 extern "C" int des_prework_pso_predict(const char* game, const char* eboot, const char* out, int hdr);
 extern "C" void des_prework_elf(const char* path);
 extern "C" void des_vram_choose(void);   /* des_vram.cpp: more video memory with mods */
+extern "C" void des_mods_sound_init(void);   /* des_vram.cpp: the sound engine's limits with mods */
 
 /* main's ELF, as boot_main reads its arguments: the first that is not a
  * --username or --psnr flag (or its value). */
@@ -3897,6 +3900,7 @@ extern "C" void ps3_title_options_init(void)
     des_item_keys_init();  /* the Keyboard page's Item slot keys */
     des_luaheap_init();    /* DES_LUAHEAP: Lua takes room elsewhere when its heap is full */
     des_memstat_init();    /* DES_MEMSTAT: how full the game's heaps get (off by default) */
+    des_mods_sound_init();  /* the sound engine's limits with mods on, before the game reads them */
     des_pantheon_init();  /* the checks on Pantheon records */
     /* DES_SKIP_INTRO and DES_AUTO_CONTINUE are read as they are used, so the
      * settings window changes them live; their hooks are always on. */

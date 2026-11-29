@@ -41,6 +41,12 @@ void des_ui_net_off(const char* why);
  * the settings would. A build without the UI does nothing. */
 void des_ui_mods_early(void);
 
+/* The param files two or more of the mods in use change, merged value by
+ * value into one file each (mods_merge.cpp, docs/143 section 4d), whose folder
+ * goes first in PS3_VFS_MODS. For des_vram.cpp, after des_ui_mods_early and
+ * before the game opens a file. A build without the UI does nothing. */
+void des_ui_mods_merge(void);
+
 /* The most room one file of the mods in use takes in the game's file loader
  * (mods.cpp: a .dcx file's unpacked size, another's own), in bytes, 0 with no
  * mods; `which` gets "<mod>: <file>". For des_vram.cpp, once des_ui_launch has

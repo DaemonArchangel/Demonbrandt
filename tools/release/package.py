@@ -385,7 +385,8 @@ def cmd_check_tag(args):
 
 def host_files(exe, top, program):
     """The player's zip's extra entries, at the top of the tree: the host exe as `program`, and what host.yml stages
-    beside it: FFmpeg's DLLs for the movies (avcodec-*.dll, avutil-*.dll), libusb-1.0.dll for the Switch 2
+    beside it: FFmpeg's DLLs for the movies and mods' sound files (avcodec-*.dll, avformat-*.dll, swresample-*.dll,
+    avutil-*.dll), libusb-1.0.dll for the Switch 2
     controllers over USB, and licenses/ with their licences."""
     if not os.path.isfile(exe):
         raise Error(f"--host {exe}: no such file")
@@ -393,7 +394,8 @@ def host_files(exe, top, program):
     with open(exe, "rb") as f:
         entries = [(top + program, 0o755, f.read())]
     for n in sorted(os.listdir(folder)):
-        if re.fullmatch(r"(avcodec|avutil)-\d+\.dll|libusb-1\.0\.dll", n) and os.path.isfile(os.path.join(folder, n)):
+        if re.fullmatch(r"(avcodec|avformat|swresample|avutil)-\d+\.dll|libusb-1\.0\.dll", n) and \
+                os.path.isfile(os.path.join(folder, n)):
             with open(os.path.join(folder, n), "rb") as f:
                 entries.append((top + n, 0o644, f.read()))
     licenses = os.path.join(folder, "licenses")
