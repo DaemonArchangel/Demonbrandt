@@ -506,7 +506,7 @@ std::string stamp(const fs::path& p) {
     if (ec) return {};
     const auto t = fs::last_write_time(p, ec);
     if (ec) return {};
-    return std::to_string(size) + " " + std::to_string(t.time_since_epoch().count());
+    return std::to_string(size) + " " + std::to_string(static_cast<long long>(t.time_since_epoch().count()));
 }
 
 // list.txt: per mod file read, "<file>\t<its stamp>\t<the disc file's stamp>\t<derived file, or ->\t<store names>"
