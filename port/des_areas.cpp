@@ -8,11 +8,13 @@
  *   A warp to a block the list doesn't name loads the list's blocks instead.
  * - A new world, numbered 9 to 99: the game loads its map, textures, drawparam, music and scripts by its number with
  *   no change. Three per-world files it loads only for the disc's worlds, by fixed tests:
- *   - its effects bank sfx/ds_sfxbnd_mWW.ffxbnd (func_00515728: world <= 8 and the bit mask 0x17E, worlds 1-6 and 8);
- *   - its collision archive map/mWW_BB_CC_DD/mWW_BB_CC_DD.hkxfilebnd (func_00145DF0: the same tests);
- *   - its NPC talk scripts script/talk/mWW.talkesdbnd (func_0034E338: worlds 1 to 6).
- *   des_area_hook lets each test pass when the file is there for the game to open: the path through the game's
- *   own file layers, with the mods in use (ps3_vfs_ps3game_fallback). A file only the disc has is not changed: the
+ *   - its effects bank sfx/ds_sfxbnd_mWW.ffxbnd.dcx (func_00515728: world <= 8 and the bit mask 0x17E, worlds 1-6
+ *     and 8);
+ *   - its collision archive map/mWW_BB_CC_DD/mWW_BB_CC_DD.hkxfilebnd.dcx (func_00145DF0: the same tests);
+ *   - its NPC talk scripts script/talk/mWW.talkesdbnd.dcx.sdat (func_0034E338: worlds 1 to 6).
+ *   des_area_hook lets each test pass when the file is there for the game to open, by the name the game opens
+ *   (docs/185 8.8; a talk script's plain .dcx is given only beside its .sdat, ps3recomp edat_mod_plain_copy): the
+ *   path through the game's own file layers, with the mods in use (ps3_vfs_ps3game_fallback). A file only the disc has is not changed: the
  *   disc has none of these for the worlds the tests leave out (world 7 has no effects bank or talk scripts).
  *
  * A world past 99 doesn't fit the file names' two digits. The area name in the game's menus and the HUD comes from
@@ -55,8 +57,6 @@ bool has_effects(unsigned world)
 {
     char rel[96];
     std::snprintf(rel, sizeof rel, "sfx/ds_sfxbnd_m%02u.ffxbnd.dcx", world);
-    if (game_has(rel)) return true;
-    std::snprintf(rel, sizeof rel, "sfx/ds_sfxbnd_m%02u.ffxbnd", world);
     return game_has(rel);
 }
 
@@ -66,8 +66,6 @@ bool has_collision(uint32_t area)
     const unsigned w = area >> 24, b = (area >> 16) & 0xFF, c = (area >> 8) & 0xFF, d = area & 0xFF;
     std::snprintf(rel, sizeof rel, "map/m%02u_%02u_%02u_%02u/m%02u_%02u_%02u_%02u.hkxfilebnd.dcx", w, b, c, d, w, b, c,
                   d);
-    if (game_has(rel)) return true;
-    std::snprintf(rel, sizeof rel, "map/m%02u_%02u_%02u_%02u/m%02u_%02u_%02u_%02u.hkxfilebnd", w, b, c, d, w, b, c, d);
     return game_has(rel);
 }
 
@@ -75,8 +73,6 @@ bool has_talk(unsigned world)
 {
     char rel[96];
     std::snprintf(rel, sizeof rel, "script/talk/m%02u.talkesdbnd.dcx.sdat", world);
-    if (game_has(rel)) return true;
-    std::snprintf(rel, sizeof rel, "script/talk/m%02u.talkesdbnd.dcx", world);
     return game_has(rel);
 }
 
