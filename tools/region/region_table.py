@@ -10,8 +10,10 @@
   region_table.py find US.elf EU.elf 0xADDR [0xADDR ...]
       The European address of each US address, from both decrypted EBOOTs, for a new table line.
 
-  region_table.py verify US.elf EU.elf
-      Every table line checked against both decrypted EBOOTs. Lines it has no automatic answer for are listed.
+  region_table.py verify US.elf OTHER.elf [TABLE]
+      Every line of TABLE checked against both decrypted EBOOTs. TABLE is a file or a name in port/regions
+      (BCJS30022 for the Japanese 1.04 EBOOT, BCAS20071 for the Asian one); the European BLES00932 when not given.
+      Lines it has no automatic answer for are listed.
 
 How find works:
   - Code: the instructions around the address, with branch offsets and address halves masked, matched near the same
@@ -644,6 +646,7 @@ def main(argv=None):
     v = sub.add_parser("verify")
     v.add_argument("us_elf")
     v.add_argument("eu_elf")
+    v.add_argument("table", nargs="?", help="a table file, or its name in port/regions (default BLES00932)")
     args = ap.parse_args(argv)
 
     if args.cmd == "check":
@@ -663,7 +666,13 @@ def main(argv=None):
                   f"0x{a:08X}: no sure match{'; ' + how if how else ''}. Find it by hand.")
         return 0
 
-    table = des_region.load_table()
+    table_path = des_region.TABLE
+    if args.table:
+        table_path = Path(args.table)
+        if not table_path.is_file():
+            table_path = des_region.ROOT / "port" / "regions" / (args.table.removesuffix(".inc") + ".inc")
+    table = des_region.load_table(table_path)
+    print(f"{table_path.name}:")
     bad, unchecked = [], []
     for a, (v, how) in find(us, eu, sorted(table)).items():
         if v is None:

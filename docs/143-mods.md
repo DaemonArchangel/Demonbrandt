@@ -308,7 +308,8 @@ Tested with published mods:
 | `DES_MODS_MERGE_DIR=<folder>` | The merged files go there (a test's), not in `<data folder>\mod_merged`. |
 | `DES_VRAM_MB=<256-512>` | Video memory of that size, with or without mods (256: a PS3's, to compare). |
 | `DES_SYSMEM_MB=<256-511>` | The game's memory window of that size, with or without mods (256: a PS3's). |
-| `DES_MODS_HEAPS=0` | The game's own heap sizes with mods on (the window, video memory and the file loader's heap still grow). |
+| `DES_MODS_HEAPS=0` | The game's own heap sizes with mods on (the window, video memory and the file loader's heap still grow). The sound engine's limits stay the game's too. |
+| `DES_MODS_SOUND=0` | The sound engine's own limits with mods on (400 cues, 30 bank sets, 400 emitters at once, not twice that). |
 | `DES_CORERES_MB=<12-...>` | The file loader's heap of that size, with or without mods (12: the game's own; the most is what the window has left). |
 | `DES_MEMSTAT=1` | Logs how full the game's heaps get, the video memory heap (LOCAL) and the file loader's (CORERES) among them. |
 | `DES_UI_OPEN=mods` | Opens the Mods window at start (for screenshots, with `DES_UI_KEYS` and `DES_UI_SHOT`). |
