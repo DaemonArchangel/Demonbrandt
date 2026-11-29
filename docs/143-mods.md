@@ -245,6 +245,21 @@ name. The game plays the stand-in as its own track; the runtime (ps3recomp `cell
 file in its place. A mod that also has the bank itself gets its bank written again, with the same stand-ins. The log
 has a `[mods] music:` line for each track, and one for each file it can't use, with the reason.
 
+## 4b. Movies in an open format
+
+A mod can put a movie in place of one of the game's (`movie/<name>.pam`) with no converting: `movie/<name>.webm`
+beside where the game's would be, for example `movie/ds_title.webm` for the one behind the title menu.
+
+- **Formats:** WebM with VP9 or VP8 pictures and Opus or Vorbis sound. No H.264, AAC or MP4.
+- **Size:** any. Each picture is scaled to the game's movie's size (1280x720), so the game's buffers fit; a
+  1280x720 file is shown as it is.
+- **Sound:** made 48 kHz stereo; a file with no sound plays silence with its pictures. The frame rate is the
+  file's.
+- **What it needs:** FFmpeg's readers beside the game, as for music in an open format (section 4a). Without them, or
+  when the file can't be played, the game's movie plays, and the log says why.
+
+The log has `[cellSail] ... in its place` and a `[sail_movie]` line with the file's size and the size it is shown at.
+
 ## 5. How it works
 
 - **At start** (`port/ui/src/mods.cpp`): the mods that are on and usable become `PS3_VFS_MODS`, their game-file

@@ -454,6 +454,14 @@ bool music_file(const std::string& relIn, std::string* bank, unsigned* entry) {
     return true;
 }
 
+bool movie_file(const std::string& relIn, std::string* original) {
+    const std::string rel = lower(relIn);
+    if (!starts_with(rel, "movie/") || !ends_with(rel, ".webm") || rel.size() <= 11) return false;
+    if (rel.find('/', 6) != std::string::npos) return false;
+    if (original) *original = rel.substr(0, rel.size() - 5) + ".pam";
+    return true;
+}
+
 bool game_opens(const std::string& relIn) {
     const std::string rel = lower(relIn);
     const std::size_t slash = rel.find('/');
@@ -463,6 +471,8 @@ bool game_opens(const std::string& relIn) {
     const GameFiles& game = game_files();
     if (std::string bank; music_file(rel, &bank))   // (played through the bank: mods_sound.cpp)
         return game.paths.empty() || game.paths.count("sound/" + bank + ".mowb") != 0;
+    if (std::string original; movie_file(rel, &original))   // (played in the movie's place: ps3recomp cellSail.c)
+        return game.paths.empty() || game.paths.count(original) != 0;
     // (the folders a disc may lack, the game may still look in: kGameFolders counts too)
     if (!one_of(top, kGameFolders) && !game.tops.count(top)) return false;
     if (game.paths.empty() || game.paths.count(rel)) return true;

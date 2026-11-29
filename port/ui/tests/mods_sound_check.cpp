@@ -169,6 +169,14 @@ Bytes chunk(const Bytes& r, const char* id) {
 
 int main() {
     using ui::mods::music_file;
+    using ui::mods::movie_file;
+    {
+        std::string o;
+        check(movie_file("Movie/DS_Title.WebM", &o) && o == "movie/ds_title.pam", "movie/<name>.webm replaces <name>.pam");
+        check(!movie_file("movie/.webm") && !movie_file("movie/x/y.webm") && !movie_file("movie/x.mp4") &&
+                  !movie_file("sound/x.webm"),
+              "nothing else is a movie in an open format");
+    }
     std::string b;
     unsigned e = 0;
     check(music_file("sound/ds_bgm_m01/1.wav", &b, &e) && b == "ds_bgm_m01" && e == 1, "sound/<bank>/1.wav is music");
