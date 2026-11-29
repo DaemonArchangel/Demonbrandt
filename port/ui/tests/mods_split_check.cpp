@@ -296,6 +296,38 @@ int main() {
               Bytes(dds.begin() + 128, dds.end()) == big,
           "the store's DDS is the mod's full texture (64x32 DXT5, every level)");
 
+    // The archive written again as the game's are: each entry at a 16-byte boundary (x.flver is 100 bytes long, so
+    // x.tpf after it would not be).
+    {
+        auto be = [&](std::size_t at) {
+            return (std::uint32_t(plain[at]) << 24) | (std::uint32_t(plain[at + 1]) << 16) |
+                   (std::uint32_t(plain[at + 2]) << 8) | plain[at + 3];
+        };
+        bool aligned = plain.size() >= 0x20 && be(0x10) == 2;
+        for (std::uint32_t i = 0; aligned && i < 2; i++) aligned = be(0x20 + i * 0x18 + 8) % 16 == 0;
+        check(aligned, "the stand-in archive's entries start at 16-byte boundaries");
+    }
+
+    // A store file that is there already is written again (a mod that changed only its texture's top level keeps
+    // the stand-in, so the name).
+    {
+        write(store / name, Bytes(16, 0xEE));
+        Bytes again;
+        std::vector<std::string> n2;
+        check(split_file(root / "mod/parts/x.partsbnd.dcx", root / "disc/parts/x.partsbnd.dcx", store, again, n2) &&
+                  read(store / name) == dds,
+              "a store file that is there already is written again");
+    }
+
+    // A mod file that can't be read: not split, nothing written.
+    {
+        Bytes none;
+        std::vector<std::string> n3;
+        check(!split_file(root / "mod/parts/gone.partsbnd.dcx", root / "disc/parts/x.partsbnd.dcx", store, none, n3) &&
+                  none.empty(),
+              "a mod file that can't be read is not split");
+    }
+
     // A TPF alone, not a DCX
     out.clear();
     check(split_file(root / "mod/map/t.tpf", root / "disc/map/t.tpf", store, out, names) && tpf_get(out, "tex_a", a) &&
