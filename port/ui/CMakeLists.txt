@@ -288,7 +288,8 @@ if(MSVC)
 endif()
 
 # mods_merge.cpp on its own (tests/mods_merge_check.cpp): made-up param files merged from made-up mods, value by value
-# (docs/184 stage 7), with no files: the same on every platform; CI runs it on both (host.yml). Built on demand:
+# (docs/184 stage 7), in memory, and starts in made-up folders under the temporary folder: the same on every
+# platform; CI runs it on both (host.yml). Built on demand:
 #   cmake --build <build> --target mods_merge_check, then mods_merge_check
 add_executable(mods_merge_check EXCLUDE_FROM_ALL tests/mods_merge_check.cpp src/mods_merge.cpp src/mods.cpp
   src/stb_impl.cpp)

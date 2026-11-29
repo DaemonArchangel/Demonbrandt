@@ -2,29 +2,58 @@
 // mods. Values two mods change in different places must both be used; the same value changed by both, the first
 // mod's; rows added, removed and renamed; an entry that isn't a PARAM taken whole; a PARAM in another layout taken
 // whole; a DCX (EDGE, as the disc's) written back as a DFLT DCX; a loose PARAM; rows with the same ID. The merged
-// PARAM is compared byte for byte with one this test writes, in the disc's layout.
+// PARAM is compared byte for byte with one this test writes, in the disc's layout. Also: a param archive's entry a
+// mod renamed, and one whose ID is taken; copies of the disc's file (as they are, packed another way); made-up files
+// that would make a start copy the same bytes again and again, or loop.
 //
-// No files: everything is in memory. Prints one line a case and "mods_merge_check: N passed, M failed"; exit 1 on a
-// failure. The same on every platform (CI runs it on Windows and Linux, host.yml). Built on demand:
-// cmake --build <build> --target mods_merge_check.
+// Most cases are in memory. The start's own (run(): the merged folder, list.txt, clashes.txt) run in made-up folders
+// under the system's temporary folder, removed at the end. Prints one line a case and "mods_merge_check: N passed,
+// M failed"; exit 1 on a failure. The same on every platform (CI runs it on Windows and Linux, host.yml). Built on
+// demand: cmake --build <build> --target mods_merge_check.
+#include "mods.hpp"
 #include "mods_merge.hpp"
 #include "report.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include <stb_image.h>
 
+#ifdef _WIN32
+#include <process.h>
+#define getpid _getpid
+#else
+#include <unistd.h>
+#endif
+
 extern "C" unsigned char* stbi_zlib_compress(unsigned char* data, int data_len, int* out_len, int quality);
 
 using namespace ui::mods_merge;
+namespace fs = std::filesystem;
 
-// boot_main.cpp's and report.cpp's, for mods_merge.cpp (run() isn't called here).
-extern "C" void ps3_setenv(const char*, const char*) {}
+// The process's environment, for the cases that run a start.
+static void set_env(const char* name, const char* value) {
+#ifdef _WIN32
+    _putenv_s(name, value);
+#else
+    if (*value) setenv(name, value, 1);
+    else unsetenv(name);
+#endif
+}
+
+// boot_main.cpp's and report.cpp's, for mods_merge.cpp and mods.cpp. The runtime's PS3_VFS_MODS: what run() gave.
+static std::string g_vfsMods;
+extern "C" void ps3_setenv(const char* name, const char* value) {
+    if (std::strcmp(name, "PS3_VFS_MODS") == 0) g_vfsMods = value ? value : "";
+}
 namespace ui::report {
 const std::filesystem::path& data_dir() {
     static const std::filesystem::path none;
@@ -138,6 +167,7 @@ Bytes param(const std::vector<R>& rows, const char* type = kType, std::uint32_t 
 struct E {
     std::string name;
     Bytes data;
+    std::uint32_t id = std::uint32_t(-1);   // (none: its place)
 };
 Bytes bnd(const std::vector<E>& files) {
     std::size_t names = 0;
@@ -151,7 +181,8 @@ Bytes bnd(const std::vector<E>& files) {
     add32(b, 0);
     std::size_t noff = 0x20 + n * 0x18, at = up(hend);
     for (std::size_t i = 0; i < n; i++) {
-        for (std::uint32_t v : {0x40u, std::uint32_t(files[i].data.size()), std::uint32_t(at), std::uint32_t(i),
+        const std::uint32_t id = files[i].id == std::uint32_t(-1) ? std::uint32_t(i) : files[i].id;
+        for (std::uint32_t v : {0x40u, std::uint32_t(files[i].data.size()), std::uint32_t(at), id,
                                 std::uint32_t(noff), std::uint32_t(files[i].data.size())})
             add32(b, v);
         noff += files[i].name.size() + 1;
@@ -229,6 +260,60 @@ std::string clashes(const Result& r) {
         s += (s.empty() ? "" : "; ") + c.file + " " + std::to_string(c.row) + " " + c.what + " kept " +
              std::to_string(c.kept) + " lost " + std::to_string(c.lost);
     return s;
+}
+
+// ---- For the starts (run()) ----
+
+void write_bytes(const fs::path& p, const Bytes& b) {
+    std::error_code ec;
+    fs::create_directories(p.parent_path(), ec);
+    std::ofstream(p, std::ios::binary).write(reinterpret_cast<const char*>(b.data()), std::streamsize(b.size()));
+}
+Bytes read_bytes(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    return Bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+// The names in a folder as the file system has them, ", " between.
+std::string names_in(const fs::path& dir) {
+    std::vector<std::string> names;
+    std::error_code ec;
+    for (auto it = fs::directory_iterator(dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec))
+        names.push_back(ui::mods::utf8(it->path().filename()));
+    std::sort(names.begin(), names.end());
+    std::string s;
+    for (const std::string& n : names) s += (s.empty() ? "" : ", ") + n;
+    return s;
+}
+
+constexpr const char* kRel = "param/gameparam/gameparamna.parambnd";   // (the made-up game's spelling)
+
+// The made-up game's folder below `dir`: its param archive and, with `defs`, its param layouts.
+fs::path make_game(const fs::path& dir, const Bytes& archive, bool defs) {
+    const fs::path usr = dir / "game" / "PS3_GAME" / "USRDIR";
+    write_bytes(usr / kRel, archive);
+    if (defs) write_bytes(usr / "paramdef" / "paramdef.paramdefbnd", bnd({{"N:\\paramdef\\test.paramdef",
+                                                                           paramdef(kType, kFields)}}));
+    return dir / "game";
+}
+
+// A start, as des_vram.cpp's: the mods from PS3_VFS_MODS (a test run's), in that order, then the merge. g_vfsMods:
+// the PS3_VFS_MODS it gave the runtime ("" for none).
+void start(const fs::path& game, const std::vector<fs::path>& mods, const fs::path& merged) {
+    std::string list;
+    for (const fs::path& m : mods) list += (list.empty() ? "" : "|") + ui::mods::utf8(m);
+    set_env("PS3_VFS_ROOT", ui::mods::utf8(game).c_str());
+    set_env("PS3_VFS_MODS", list.c_str());
+    set_env("DES_MODS_MERGE_DIR", ui::mods::utf8(merged).c_str());
+    g_vfsMods.clear();
+    ui::mods::apply(ui::report::data_dir());
+    run();
+}
+
+// Whether the runtime was given `files` first.
+bool given_first(const fs::path& files) {
+    std::error_code ec;
+    const std::size_t bar = g_vfsMods.find('|');
+    return !g_vfsMods.empty() && fs::equivalent(ui::mods::from_utf8(g_vfsMods.substr(0, bar)), files, ec);
 }
 
 }  // namespace
@@ -452,6 +537,203 @@ int main() {
         const Result r = run_merge(piece(m0, t0), {piece(m0, {'t', 'A'}), b});
         check(r.error.empty() && r.whole == 0, "an archive a mod adds an entry to: whole (" + r.why + ")");
     }
+
+    // ---- A param archive's entries by ID ----
+    const std::string dir = "N:\\DemonsSoul\\param\\";
+    {   // an entry a mod has under another name, with the ID of one of the disc's it lacks by name: that one,
+        // renamed (a kit mod's NA archive made from the disc's other one), merged as it, under the disc's name
+        const std::vector<R> talk = {{1, 1, 1, 1, 1, "t1"}, {2, 2, 2, 2, 2, "t2"}};
+        const auto three = [&](const Bytes& p, const char* talkName, const Bytes& t) {
+            return bnd({{dir + "Test.param", p}, {dir + "other.bin", {'x', 'y', 'z'}}, {dir + talkName, t}});
+        };
+        const Bytes a = three(param(with(kDisc, 10, [](R& r) { r.a = 6; })), "TalkNA.param", param(talk));
+        const Bytes b = three(discParam, "Talk.param", param(with(talk, 2, [](R& r) { r.d = 9; })));
+        const Result r = run_merge(three(discParam, "TalkNA.param", param(talk)), {a, b});
+        const Bytes want = three(param(with(kDisc, 10, [](R& r) { r.a = 6; })), "TalkNA.param",
+                                 param(with(talk, 2, [](R& r) { r.d = 9; })));
+        check(r.error.empty() && r.out == want && r.leftOut.empty() && r.used == std::vector<std::size_t>{1, 1},
+              "a param archive: an entry renamed, merged as the disc's, under its name " + r.error + clashes(r));
+    }
+    {   // an entry a mod adds with another entry's ID: left out, and said (which one the game would get isn't known);
+        // one with an ID no entry has: added
+        const Bytes a = bnd({{dir + "Test.param", discParam}, {dir + "other.bin", {'x', 'y', 'z'}},
+                             {dir + "new.bin", {'n'}, 1}, {dir + "more.bin", {'m'}, 7}});
+        const Bytes b = archive(param(with(kDisc, 10, [](R& r) { r.c = 1; })));
+        const Result r = run_merge(disc, {a, b});
+        const Bytes want = bnd({{dir + "Test.param", param(with(kDisc, 10, [](R& r) { r.c = 1; }))},
+                                {dir + "other.bin", {'x', 'y', 'z'}}, {dir + "more.bin", {'m'}, 7}});
+        check(r.error.empty() && r.out == want && r.leftOut.size() == 1 && r.leftOut[0].first == 0 &&
+                  r.leftOut[0].second == "new.bin, ID 1",
+              "a param archive: an added entry whose ID is taken, left out; a new ID, added " + r.error);
+    }
+
+    // ---- Row names: the game doesn't read them ----
+    std::vector<R> no20 = kDisc;
+    no20.erase(no20.begin() + 1);
+    {   // a row the higher mod only renames: one it doesn't change, so the lower mod's removal holds, no clash
+        const Result r = run_merge(disc, {archive(param(with(kDisc, 20, [](R& r) { r.name = "renamed"; }))),
+                                          archive(param(no20))});
+        check(r.error.empty() && r.out == archive(param(no20)) && r.clashes.empty(),
+              "a row renamed by the first, removed by the second: removed, no clash " + clashes(r));
+    }
+    {   // the other way round: removed, no clash
+        const Result r = run_merge(disc, {archive(param(no20)),
+                                          archive(param(with(kDisc, 20, [](R& r) { r.name = "renamed"; })))});
+        check(r.error.empty() && r.out == archive(param(no20)) && r.clashes.empty(),
+              "a row removed by the first, renamed by the second: removed, no clash " + clashes(r));
+    }
+    {   // the same row added by two, the same values under other names: one row, the first's name, no clash
+        std::vector<R> a = kDisc, b = kDisc;
+        a.push_back({40, 4, 4, 4, 4, "forty"});
+        b.push_back({40, 4, 4, 4, 4, "forty, another tool's name"});
+        const Result r = run_merge(disc, {archive(param(a)), archive(param(b))});
+        check(r.error.empty() && r.out == archive(param(a)) && r.clashes.empty(),
+              "the same row added by two under other names: the first's, no clash " + clashes(r));
+    }
+
+    // ---- Copies of the disc's file ----
+    {   // packed another way (so not the same bytes): a copy all the same, and the mod below it gives the file
+        const Bytes b = archive(param(with(kDisc, 30, [](R& r) { r.d = 5; })));
+        const Result r = run_merge(disc, {edge(disc), b});
+        check(r.error.empty() && r.whole == 1 && r.out == b && r.copies == std::vector<bool>{true, false},
+              "a copy of the disc's file packed another way: a copy (" + r.why + ")");
+    }
+    {   // as it is, above a mod's file this can't unpack (a kind of DCX it doesn't read): that one, whole
+        Bytes b = edge(archive(param(with(kDisc, 30, [](R& r) { r.d = 5; }))));
+        std::memcpy(&b[0x28], "KRAK", 4);
+        const Result r = run_merge(disc, {disc, b});
+        check(r.error.empty() && r.whole == 1 && r.out == b && r.copies == std::vector<bool>{true, false},
+              "a copy above a file that can't be unpacked: that one, whole " + r.error + "(" + r.why + ")");
+    }
+
+    // ---- Made-up files: read no further, and soon ----
+    {   // an EDGE table whose entries are 0 bytes apart, 2^32 of them, each of 0 bytes: one entry read for ever
+        Bytes loop = edge(archive(param(with(kDisc, 10, [](R& r) { r.d = 3; }))));
+        put32(loop, 0x58, 0);            // (the entries' size)
+        put32(loop, 0x68, 0xFFFFFFFFu);  // (how many)
+        put32(loop, 0x78, 0);            // (the one entry's packed size)
+        const Result r = run_merge(disc, {archive(param(with(kDisc, 20, [](R& r) { r.a = 1; }))), loop});
+        check(r.out.empty() && r.error == "mod 2's file can't be unpacked",
+              "an EDGE table that would loop: not read (" + r.error + ")");
+    }
+    {   // an archive whose 300 entries each hold all of it: not read as an archive
+        Bytes span = bnd(std::vector<E>(300, E{dir + "x.bin", Bytes(64, 'x')}));
+        for (std::size_t i = 0; i < 300; i++) {
+            put32(span, 0x20 + i * 0x18 + 4, std::uint32_t(span.size()));
+            put32(span, 0x20 + i * 0x18 + 8, 0);
+        }
+        const Result r = run_merge(disc, {archive(param(with(kDisc, 20, [](R& r) { r.a = 1; }))), span});
+        check(r.out.empty() && r.error == "mod 2's file isn't an archive like the disc's",
+              "an archive whose entries all hold all of it: not read (" + r.error + ")");
+    }
+    {   // a text file whose 100 groups all use its one string: not read as text, so taken whole; the other text
+        // file is still merged
+        const std::uint32_t groups = 100;
+        Bytes same = {0, 1, 0, 0};
+        add32(same, 0);
+        same.insert(same.end(), {1, 0xFF, 0, 0});
+        for (std::uint32_t v : {groups, 1u, 0x1Cu + groups * 12, 0u}) add32(same, v);
+        for (std::uint32_t g = 0; g < groups; g++)
+            for (std::uint32_t v : {0u, g + 1, g + 1}) add32(same, v);
+        add32(same, 0x1C + groups * 12 + 4);
+        same.insert(same.end(), {0, 'A', 0, 0});
+        put32(same, 4, std::uint32_t(same.size()));
+        auto menu = kTexts;
+        menu[0].second = "Menu B";
+        const Bytes a = bnd({{"N:\\DemonsSoul\\data\\Msg\\item.fmg", same},
+                             {"N:\\DemonsSoul\\data\\Msg\\menu.fmg", fmg(kTexts)}});
+        const Bytes b = bnd({{"N:\\DemonsSoul\\data\\Msg\\item.fmg", fmg(kTexts)},
+                             {"N:\\DemonsSoul\\data\\Msg\\menu.fmg", fmg(menu)}});
+        const Result r = run_merge(texts(kTexts), {a, b});
+        const Bytes want = bnd({{"N:\\DemonsSoul\\data\\Msg\\item.fmg", same},
+                                {"N:\\DemonsSoul\\data\\Msg\\menu.fmg", fmg(menu)}});
+        check(r.error.empty() && r.whole == std::size_t(-1) && r.out == want,
+              "a text file whose groups share its strings: taken whole " + r.error + r.why);
+    }
+
+    // ---- Starts: the merged folder, list.txt and clashes.txt (made-up folders) ----
+    const fs::path tmp = fs::temp_directory_path() / ("mods_merge_check-" + std::to_string(getpid()));
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    const Bytes a10 = archive(param(with(kDisc, 10, [](R& r) { r.a = 70; })));
+    const Bytes b20 = archive(param(with(kDisc, 20, [](R& r) { r.d = 80; })));
+    const Bytes both = archive(param(with(with(kDisc, 10, [](R& r) { r.a = 70; }), 20, [](R& r) { r.d = 80; })));
+    {   // the higher mod's folders and file named in another case than the disc's (which Linux tells apart): the
+        // disc's file found, and the merged one named as the disc's
+        const fs::path t = tmp / "spelling", files = t / "merged" / "files";
+        const fs::path game = make_game(t, disc, true);
+        write_bytes(t / "A" / "Param" / "GameParam" / "GameParamNA.parambnd", a10);
+        write_bytes(t / "B" / kRel, b20);
+        start(game, {t / "A", t / "B"}, t / "merged");
+        const std::string names = names_in(files) + " / " + names_in(files / "param") + " / " +
+                                  names_in(files / "param" / "gameparam");
+        check(names == "param / gameparam / gameparamna.parambnd" && read_bytes(files / kRel) == both &&
+                  given_first(files),
+              "a start: a mod's names in another case, merged under the disc's (" + names + ")");
+    }
+    {   // the merged file can't be written (a file where its folder goes): not kept in list.txt, so the next start,
+        // the file gone, writes it
+        const fs::path t = tmp / "blocked", files = t / "merged" / "files";
+        const fs::path game = make_game(t, disc, true);
+        write_bytes(t / "A" / kRel, a10);
+        write_bytes(t / "B" / kRel, b20);
+        write_bytes(files, {'x'});
+        start(game, {t / "A", t / "B"}, t / "merged");
+        const Bytes list = read_bytes(t / "merged" / "list.txt");
+        const bool first = g_vfsMods.empty() && std::string(list.begin(), list.end()).find(kRel) == std::string::npos;
+        fs::remove(files, ec);
+        start(game, {t / "A", t / "B"}, t / "merged");
+        check(first && read_bytes(files / kRel) == both && given_first(files),
+              "a start: a file that couldn't be written is tried again at the next");
+    }
+    {   // the param layouts can't be read: the archive isn't merged by value, and that isn't kept either
+        const fs::path t = tmp / "no_layouts", files = t / "merged" / "files";
+        const fs::path game = make_game(t, disc, false);
+        write_bytes(t / "A" / kRel, a10);
+        write_bytes(t / "B" / kRel, b20);
+        start(game, {t / "A", t / "B"}, t / "merged");
+        const bool first = !fs::exists(files / kRel);
+        write_bytes(game / "PS3_GAME" / "USRDIR" / "paramdef" / "paramdef.paramdefbnd",
+                    bnd({{"N:\\paramdef\\test.paramdef", paramdef(kType, kFields)}}));
+        start(game, {t / "A", t / "B"}, t / "merged");
+        check(first && read_bytes(files / kRel) == both, "a start: merged once the param layouts can be read");
+    }
+    {   // DES_MODS_MERGE=0: nothing merged, and the Mods window doesn't say "(merged)" (merged_file)
+        const fs::path t = tmp / "knob", files = t / "merged" / "files";
+        const fs::path game = make_game(t, disc, true);
+        write_bytes(t / "A" / kRel, a10);
+        write_bytes(t / "B" / kRel, b20);
+        set_env("DES_MODS_MERGE", "0");
+        start(game, {t / "A", t / "B"}, t / "merged");
+        const bool off = !ui::mods::merged_file(kRel) && !fs::exists(files / kRel) && g_vfsMods.empty();
+        set_env("DES_MODS_MERGE", "");
+        check(off && ui::mods::merged_file(kRel), "a start with DES_MODS_MERGE=0: no file merged, none said to be");
+    }
+    {   // a file that can't be merged (a lower mod's can't be unpacked): the first mod's whole, and the Mods window
+        // says the lower one's is replaced by it, once for the file
+        const fs::path t = tmp / "not_merged", files = t / "merged" / "files";
+        const fs::path game = make_game(t, disc, true);
+        write_bytes(t / "A" / kRel, a10);
+        Bytes bad = edge(b20);
+        std::memcpy(&bad[0x28], "KRAK", 4);
+        write_bytes(t / "B" / kRel, bad);
+        start(game, {t / "A", t / "B"}, t / "merged");
+        const std::vector<Pair> p = last_clashes();
+        check(p.size() == 1 && p[0].lost == "B" && p[0].kept == "A" && p[0].values == 1 && !fs::exists(files / kRel),
+              "a start: a file not merged, the lower mod's said to be replaced");
+    }
+    {   // a copy of the disc's file packed another way, above a mod that changes it: that mod's, and nothing lost
+        const fs::path t = tmp / "repacked", files = t / "merged" / "files";
+        const fs::path game = make_game(t, disc, true);
+        write_bytes(t / "A" / kRel, edge(disc));
+        write_bytes(t / "B" / kRel, b20);
+        start(game, {t / "A", t / "B"}, t / "merged");
+        const std::vector<Pair> p = last_clashes();
+        check(p.empty() && read_bytes(files / kRel) == b20 && given_first(files),
+              "a start: a repacked copy of the disc's file loses nothing (" + std::to_string(p.size()) + " pairs)");
+    }
+    for (const char* name : {"PS3_VFS_ROOT", "PS3_VFS_MODS", "DES_MODS_MERGE_DIR"}) set_env(name, "");
+    fs::remove_all(tmp, ec);
 
     std::printf("mods_merge_check: %d passed, %d failed\n", g_passed, g_failed);
     return g_failed ? 1 : 0;

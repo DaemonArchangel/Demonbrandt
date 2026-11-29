@@ -581,9 +581,10 @@ jobs:
           ls -laR dist/host
           find dist/host -type f -exec sha256sum {} +
 
+      # FFmpeg's four DLLs: avcodec, avformat and avutil (av*), and swresample.
       - name: No Visual C++ runtime DLL among FFmpeg's and libusb's imports
         shell: bash
-        run: python tools/ci/check_host_imports.py dist/host/av*.dll dist/host/libusb-1.0.dll
+        run: python tools/ci/check_host_imports.py dist/host/av*.dll dist/host/swresample-*.dll dist/host/libusb-1.0.dll
 
       # The check treats every .exe and .map as holding the compiled game. These two are built from no lift,
       # so a list of their own lets them through (.github/host-files-allow.txt, docs/85 3.3); anything else
