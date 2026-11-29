@@ -5,9 +5,12 @@
  * `lis r3,0x0F80`, read once at the start). Big texture mods fill it (issue #635: black shapes at the 1-1 boss with
  * six mods on). The runtime can give local memory more room (PS3_LOCAL_MB, ps3recomp's vm.h): it ends where the PPU
  * stacks start, so a bigger one starts lower. The game learns the base from cellGcmGetConfiguration, and
- * des_vram_heap gives its heap the new size less the same 8 MB. With mods it is the most there is, 1 GB: the runtime
- * commits only the first 256 MB up front (the part the GPU write-back maps), and the rest as the game fills it, so
- * the PC pays only for what the mods use.
+ * des_vram_heap gives its heap the new size less the same 8 MB. With mods it is 512 MB: the runtime commits only the
+ * first 256 MB up front (the part the GPU write-back maps), and the rest as the game fills it, so the PC pays only for
+ * what the mods use. Not more: the graphics library's fragment program command keeps 29 bits of the program's offset
+ * (func_0153E4A0 and three more writers of method 0x8E4: `clrlwi 3`), so a program placed past 512 MB into video
+ * memory wraps into the first 512 MB and draws with whatever is there. With 1 GB and the heap filled past 512 MB
+ * (des_memstat.cpp's DES_HEAP_FILL), the world drew wrong at 400 MB taken and black at 600 (docs/185 7.4).
  *
  * The game's memory window. The game asks the OS for 15 blocks at boot, its heaps among them, from ps3recomp's
  * sys_memory window: 256 MB from 0x40000000, as on a PS3. With mods it is 511 MB from 0x30100000 (PS3_SYSMEM_MB,
@@ -30,7 +33,7 @@
  * stays everyone else's.
  *
  * Knobs:
- *   DES_VRAM_MB=<256-1024>      video memory of that size, with or without mods (256 keeps a PS3's, for comparisons)
+ *   DES_VRAM_MB=<256-512>       video memory of that size, with or without mods (256 keeps a PS3's, for comparisons)
  *   DES_SYSMEM_MB=<256-511>     the game's memory window of that size, with or without mods (256 keeps a PS3's)
  *   DES_MODS_HEAPS=0            the game's own heap sizes with mods on (the window and CORERES still grow)
  *   DES_CORERES_MB=<12-...>     the file loader's heap of that size, with or without mods (12 keeps the game's)
@@ -51,7 +54,7 @@ extern "C" unsigned long long des_ui_mods_largest_load(char* which, unsigned n);
 
 namespace {
 
-constexpr unsigned kModsVramMB = 1024;   /* the most cellGcm's offset table covers; RAM only as it is used */
+constexpr unsigned kModsVramMB = 512;   /* the most the fragment program command reaches; RAM only as it is used */
 constexpr unsigned kModsSysmemMB = 511;  /* from 0x30100000, right above libsre (ps3recomp vm.h) */
 constexpr unsigned kModsCoreresMB = 64;  /* the file loader's heap with mods: at least this */
 constexpr unsigned kCoreresSpareMB = 8;  /* beside the mods' largest file */
@@ -156,7 +159,7 @@ extern "C" void des_vram_choose(void)
     const bool modded = mods && *mods;
 
     const char* vram = std::getenv("DES_VRAM_MB");
-    if (const unsigned mb = vram && *vram ? mb_knob("DES_VRAM_MB", vram, 256, 1024) : 0) {
+    if (const unsigned mb = vram && *vram ? mb_knob("DES_VRAM_MB", vram, 256, kModsVramMB) : 0) {
         set_unless_given("PS3_LOCAL_MB", mb, "video memory");
         std::fprintf(stderr, "[des] video memory: %u MB (DES_VRAM_MB)\n", mb);
     } else if (modded) {
