@@ -3,6 +3,9 @@ program for native plugins' hooks, under the Apache License 2.0 (LICENSE beside 
 Windows files (platform-windows.cc, code-patch-tool-windows.cc, Windows/ProcessRuntime.cc) are replaced by this
 project's (port/plugin/dobby_windows/), and its assembly is not built. Nothing else in it is changed.
 
+Its source/Backend/UserMode/ExecMemory/clear-cache-tool-all.c is from LLVM's compiler-rt, under the Apache
+License 2.0 with LLVM Exceptions (https://llvm.org/LICENSE.txt).
+
 Dobby includes TinySTL, under this licence:
 
 Copyright 2012-2018 Matthew Endsley
