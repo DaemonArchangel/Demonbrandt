@@ -248,8 +248,8 @@ void ModsWindow::render_summary() {
     const State& s = *mState;
     Rml::String rml = "<summary-text><summary-line>" + s.summary_line() + "</summary-line>";
     if (ModsState::fixed()) {
-        rml += "<summary-note class=\"info\"><icon class=\"mods-info\"/>This run's mods were set when the game "
-               "started, so they can't be changed here.</summary-note>";
+        rml += "<summary-note class=\"info\"><icon class=\"mods-info\"/>" + escape(ModsState::fixed_note()) +
+               "</summary-note>";
     } else if (s.restart_needed()) {
         rml += "<summary-note class=\"warning\"><icon class=\"mods-restart\"/>Restart the game to use your changes."
                "</summary-note>";

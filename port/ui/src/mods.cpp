@@ -1,5 +1,6 @@
 // Mods (mods.hpp, docs/143): the mods folder, each mod's files and kind, and PS3_VFS_MODS at start.
 #include "mods.hpp"
+#include "mods_profile.hpp"
 #include "path_utf8.hpp"
 
 #include <algorithm>
@@ -26,6 +27,9 @@ bool sGameplay = false;
 bool sFromEnv = false;
 bool sPatchesGiven = false;   // PS3_PATCHES was set by hand, not by apply()
 std::string sPatchesSet;      // what apply() set PS3_PATCHES to
+fs::path sProfile;   // the mod profile apply used, if any
+fs::path sProfileDir;   // the mods folder it was for
+std::optional<mods_profile::Profile> sProfileData;   // what it said, read once at the start
 
 // The game's top folders (a disc's USRDIR): a folder holding one of them holds what USRDIR holds.
 constexpr const char* kGameFolders[] = {"chr", "facegen", "font", "item", "map", "menu", "movie", "msg", "mtd", "obj",
@@ -516,6 +520,7 @@ bool game_opens(const std::string& relIn) {
 }
 
 bool merged_file(const std::string& relIn) {
+    if (const char* v = std::getenv("DES_MODS_MERGE"); v && std::strcmp(v, "0") == 0) return false;   // (none is)
     const std::string rel = lower(relIn);
     const bool params = starts_with(rel, "param/") &&
                         (ends_with(rel, ".parambnd") || ends_with(rel, ".parambnd.dcx") || ends_with(rel, ".param"));
@@ -686,7 +691,48 @@ std::vector<Entry> entries(const std::vector<Mod>& mods) {
     return out;
 }
 
-std::vector<Mod> scan(const fs::path& modsFolder) {
+// The mods with a mod profile's order (mods_profile.hpp): its packages in its order, each a folder of the mods
+// folder or one anywhere else, then the mods folder's folders it doesn't name, off. Names tell mods apart in the
+// Mods window, so a folder elsewhere takes the profile's id for it, and two mods called the same get (2), (3), ...
+static std::vector<Mod> scan_profile(const fs::path& modsFolder, const mods_profile::Profile& p) {
+    std::vector<Mod> out;
+    std::vector<fs::path> subs = subfolders(modsFolder);   // (A to Z)
+    std::vector<bool> taken(subs.size(), false);
+    std::set<std::string> seen;
+    for (const mods_profile::Package& pkg : p.packages) {
+        fs::path dir = pkg.path.lexically_normal();
+        if (!dir.has_filename() && dir.has_parent_path()) dir = dir.parent_path();   // (a path ending in a '/')
+        if (!is_dir(dir)) continue;   // (a file, not a folder)
+        std::error_code ec;
+        const fs::path canon = fs::weakly_canonical(dir, ec);
+        std::string key = utf8(ec ? dir : canon);
+#ifdef _WIN32
+        key = lower(key);   // (Windows names aren't case-sensitive)
+#endif
+        if (!seen.insert(key).second) continue;
+        std::size_t hit = subs.size();
+        for (std::size_t i = 0; i < subs.size() && hit == subs.size(); ++i)
+            if (!taken[i] && fs::equivalent(subs[i], dir, ec)) hit = i;
+        Mod m = read(hit < subs.size() ? subs[hit] : dir);
+        if (hit < subs.size()) taken[hit] = true;
+        else if (pkg.named && !pkg.id.empty()) m.name = pkg.id;
+        m.enabled = pkg.enabled;
+        out.push_back(std::move(m));
+    }
+    for (std::size_t i = 0; i < subs.size(); ++i)
+        if (!taken[i]) out.push_back(read(subs[i]));
+    std::set<std::string> names;
+    for (Mod& m : out) {
+        const std::string base = m.name.empty() ? std::string("mod") : m.name;
+        std::string name = base;
+        for (int k = 2; !names.insert(name).second; ++k) name = base + " (" + std::to_string(k) + ")";
+        m.name = name;
+    }
+    return out;
+}
+
+// The mods with the order file's order.
+static std::vector<Mod> scan_order(const fs::path& modsFolder) {
     std::vector<Mod> out;
     if (modsFolder.empty() || !is_dir(modsFolder)) return out;
     std::vector<fs::path> subs = subfolders(modsFolder);   // (A to Z)
@@ -706,8 +752,17 @@ std::vector<Mod> scan(const fs::path& modsFolder) {
     return out;
 }
 
+std::vector<Mod> scan(const fs::path& modsFolder) {
+    if (modsFolder.empty() || !is_dir(modsFolder)) return {};
+    // The profile only when this start's apply() took it, for this folder: a profile written while the game runs
+    // waits for the next start, so the Mods window (which writes the order file) never shows its order.
+    std::error_code ec;
+    if (sProfileData && fs::equivalent(sProfileDir, modsFolder, ec)) return scan_profile(modsFolder, *sProfileData);
+    return scan_order(modsFolder);
+}
+
 std::vector<Mod> scan(const fs::path& modsFolder, const std::string& enabledList) {
-    std::vector<Mod> out = scan(modsFolder);
+    std::vector<Mod> out = scan_order(modsFolder);   // (a list given: the order file's order, not a profile's)
     const std::vector<std::string> on = split(enabledList, '|');
     for (Mod& m : out) m.enabled = std::find(on.begin(), on.end(), m.name) != on.end();
     return out;
@@ -781,9 +836,25 @@ std::vector<Overlap> overlaps(const std::vector<Mod>& mods) {
     return out;
 }
 
+fs::path profile_file(const fs::path& modsFolder) {
+    return mods_profile::file_for(modsFolder);
+}
+
+bool profile_usable(const fs::path& modsFolder) {
+    const fs::path pf = profile_file(modsFolder);
+    return !pf.empty() && mods_profile::read(pf).problem.empty();
+}
+
+const fs::path& profile_in_use() {
+    return sProfile;
+}
+
 void apply(const fs::path& dataDir, const std::optional<std::string>& enabledList) {
     sInUse.clear();
     sFromEnv = false;
+    sProfile.clear();
+    sProfileDir.clear();
+    sProfileData.reset();
     // Patch files given by hand change the program as a mod's do: a gameplay mod's rule (docs/143 section 4c)
     const char* givenPatches = std::getenv("PS3_PATCHES");
     sPatchesGiven = givenPatches && *givenPatches && sPatchesSet != givenPatches;
@@ -809,10 +880,41 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
     } else {
         const fs::path dir = folder(dataDir);
         if (dir.empty()) return;   // (no data folder kept: no mods folder)
+        // A mod profile, when there is one and no list is given: what it says, and what of it isn't used here.
+        bool fromProfile = false;
+        if (!enabledList) {
+            std::error_code ec;
+            if (const fs::path g = mods_profile::given_file(); !g.empty() && !fs::is_regular_file(g, ec))
+                std::fprintf(stderr, "[mods] DES_MODS_PROFILE %s: no such file (the mods folder's %s is used if "
+                             "there is one)\n", utf8(g).c_str(), mods_profile::kFile);
+        }
+        if (const fs::path pf = enabledList ? fs::path() : profile_file(dir); !pf.empty()) {   // (a list given wins)
+            mods_profile::Profile p = mods_profile::read(pf);
+            if (!p.problem.empty()) {
+                std::fprintf(stderr, "[mods] the mod profile %s is not used: %s. The order file's order is.\n",
+                             utf8(pf).c_str(), p.problem.c_str());
+            } else {
+                fromProfile = true;
+                sProfile = pf;
+                sProfileDir = dir;
+                std::fprintf(stderr, "[mods] the order and the mods that are on: the mod profile %s (%zu package%s)\n",
+                             utf8(pf).c_str(), p.packages.size(), p.packages.size() == 1 ? "" : "s");
+                for (const mods_profile::Package& pkg : p.missing)
+                    std::fprintf(stderr, "[mods]   package %s: %s isn't there, passed over\n", pkg.id.c_str(),
+                                 utf8(pkg.path).c_str());
+                for (const mods_profile::Native& n : p.natives)
+                    if (n.enabled)
+                        std::fprintf(stderr, "[mods]   native %s: not loaded (plugins aren't loaded yet)\n",
+                                     utf8(n.path).c_str());
+                for (const std::string& note : p.notes)
+                    std::fprintf(stderr, "[mods]   not used here: %s\n", note.c_str());
+                sProfileData = std::move(p);
+            }
+        }
         const std::vector<Mod> all = enabledList ? scan(dir, *enabledList) : scan(dir);
         std::vector<std::string> named;   // (the mods said to be on)
         if (enabledList) named = split(*enabledList, '|');
-        else
+        else if (!fromProfile)
             for (const Entry& e : read_order(dir))
                 if (e.on) named.push_back(e.name);
         std::vector<std::string> roots;

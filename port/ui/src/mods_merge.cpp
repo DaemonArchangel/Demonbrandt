@@ -5,12 +5,14 @@
 //
 // At each start, for the mods in use (mods.cpp's in_use), each file mods::merged_file names (param files, text
 // archives and equipment pieces the disc has) that two or more of them have:
-//   - the disc's file and each mod's are read (a DCX unpacked, DFLT or EDGE). A mod whose file is the disc's doesn't
-//     count: it can't hide another mod's file any more;
+//   - the disc's file and each mod's are read (a DCX unpacked, DFLT or EDGE). A mod whose file is the disc's (as it
+//     is, or once unpacked) doesn't count: it can't hide another mod's file any more;
 //   - in a param archive (a BND3), each entry the mods change is merged on its own. A PARAM is merged by row and by
 //     value, with the layouts of the disc's PARAMDEFs (paramdef/paramdef.paramdefbnd.dcx): a row is found by its ID
 //     (and, for an ID the file has twice, which one), and a value is one field of the row. Rows a mod adds are added,
-//     rows it removes removed. Any other entry, or a PARAM whose layout isn't the disc's, is taken whole;
+//     rows it removes removed. Any other entry, or a PARAM whose layout isn't the disc's, is taken whole. An entry is
+//     found by its name, or as one a mod renamed (the ID of one of the disc's it lacks); an entry a mod adds with an
+//     ID another one has is left out;
 //   - in a text archive, each FMG is merged by text ID; in an equipment piece (a model and its textures), each entry
 //     is taken from the mod that changes it. Only as far as that is safe: when a mod adds or removes entries (one that
 //     swaps a model for another), or two change the same entry that isn't text, the first mod that changes the file
@@ -18,10 +20,11 @@
 //   - where two mods change the same value or text differently, the one higher in the order gives it (as it gives a
 //     whole file when files aren't merged), and the log names it;
 //   - rows stay in the disc's order, and new rows go where their ID sorts when the disc's rows are sorted;
-//   - the merged file is written to <data folder>\mod_merged\files (laid out as USRDIR is), packed as a DFLT DCX when
-//     the disc's is a DCX (the game reads DFLT, docs/185 8.5), and that folder goes first in PS3_VFS_MODS.
+//   - the merged file is written to <data folder>\mod_merged\files (laid out and named as USRDIR is), packed as a DFLT
+//     DCX when the disc's is a DCX (the game reads DFLT, docs/185 8.5), and that folder goes first in PS3_VFS_MODS.
 // A file that can't be merged is left to the first mod, whole, as before, with a log line. Files of the folder that
-// this start doesn't write are removed.
+// this start doesn't write are removed. list.txt keeps what each file came to, but not when a file couldn't be read
+// or written, so the next start tries again.
 //
 // Knobs: DES_MODS_MERGE=0 leaves every file to the first mod, whole; DES_MODS_MERGE_DIR=<folder> keeps the merged
 // files elsewhere (a test's).
@@ -37,6 +40,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <fstream>
 #include <set>
 #include <system_error>
@@ -114,7 +118,8 @@ bool read_file(const fs::path& p, Bytes& out) {
 bool write_file(const fs::path& p, const Bytes& data) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
-    const fs::path tmp = p.string() + ".part";
+    fs::path tmp = p;
+    tmp += ".part";
     {
         std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
         if (!f || !f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()))) return false;
@@ -128,6 +133,12 @@ bool write_file(const fs::path& p, const Bytes& data) {
 // "DCX\0" at 0, "DCS\0" at 0x18 with the unpacked and packed sizes, "DCP\0" at 0x24 with the kind at 0x28, "DCA\0"
 // at 0x44 with the data's offset from it. DFLT: one zlib stream. EDGE: a table ("EgdT" at 0x4C) of 64 KB chunks,
 // each raw deflate or stored.
+//
+// The readers below take mods' files, which anyone can make: past the bounds checks, what a file's parts add up to
+// (an archive's entries, a text file's strings, an EDGE file's chunks) is held to kMost times its size, so a made-up
+// file can't make a start copy the same bytes over and over (the disc's and the tested mods' files: at most once).
+// A name (an entry's, a row's) is read up to kName bytes (theirs: 159 at most).
+constexpr std::size_t kMost = 2, kName = 0x400;
 
 bool is_dcx(const Bytes& b) {
     return b.size() >= 4 && std::memcmp(b.data(), "DCX\0", 4) == 0;
@@ -138,6 +149,8 @@ bool undcx(const Bytes& b, Bytes& out) {
     const std::uint32_t usize = be32(b, 0x1C), csize = be32(b, 0x20);
     const std::size_t data = 0x44 + std::size_t(be32(b, 0x48));
     if (usize > (1u << 30) || data > b.size()) return false;
+    // (deflate packs at most 1032 to 1: a larger size is made up, not memory to set aside)
+    if (usize > std::uint64_t(b.size() - data) * 1032 + 0x10000) return false;
     out.assign(usize, 0);
     if (std::memcmp(&b[0x28], "DFLT", 4) == 0) {
         if (csize > b.size() - data) return false;
@@ -149,16 +162,18 @@ bool undcx(const Bytes& b, Bytes& out) {
         return false;
     // (Each chunk into a buffer of its own: mods' packers often fill the last chunk out to the full 64 KB, past the
     // file's size, and the game takes that.)
+    // (A chunk's entry is 16 bytes: a smaller size would read the same one again and again.)
     const std::uint32_t hsize = be32(b, 0x54), esize = be32(b, 0x58), chunk = be32(b, 0x5C), n = be32(b, 0x68);
-    if (chunk == 0 || chunk > (1u << 24)) return false;
+    if (chunk == 0 || chunk > (1u << 24) || esize < 16) return false;
     Bytes one(chunk);
-    std::size_t at = 0;
+    std::size_t at = 0, total = 0;
     for (std::uint32_t i = 0; i < n && at < usize; i++) {
         const std::size_t e = 0x4C + std::size_t(hsize) + std::size_t(i) * esize;
         if (e + 16 > b.size()) return false;
         const std::size_t off = data + be32(b, e + 4), sz = be32(b, e + 8);
         const bool packed = be32(b, e + 12) != 0;
-        if (off + sz > b.size()) return false;
+        total += sz;
+        if (off + sz > b.size() || total > kMost * b.size()) return false;
         std::size_t got = sz;
         const std::uint8_t* from = &b[off];
         if (packed) {
@@ -209,6 +224,7 @@ bool bnd_read(const Bytes& b, Bytes& head, std::vector<BndFile>& files) {
     if (n > 100000 || 0x20 + std::size_t(n) * 0x18 > b.size()) return false;
     head.assign(b.begin(), b.begin() + 0x10);
     files.clear();
+    std::size_t total = 0;
     for (std::uint32_t i = 0; i < n; i++) {
         const std::size_t e = 0x20 + std::size_t(i) * 0x18;
         BndFile f;
@@ -216,7 +232,9 @@ bool bnd_read(const Bytes& b, Bytes& head, std::vector<BndFile>& files) {
         const std::size_t size = be32(b, e + 4), off = be32(b, e + 8), noff = be32(b, e + 16);
         f.id = be32(b, e + 12);
         if (off + size > b.size() || noff >= b.size()) return false;
-        f.name = cstr(b, noff, b.size() - noff);
+        f.name = cstr(b, noff, kName);
+        total += size + f.name.size();
+        if (total > kMost * b.size()) return false;
         f.data.assign(b.begin() + off, b.begin() + off + size);
         files.push_back(std::move(f));
     }
@@ -297,6 +315,7 @@ bool param_read(const Bytes& p, const Layouts& layouts, Param& out) {
     if (!out.rowSize) return false;
     out.rows.clear();
     out.rows.reserve(n);
+    std::size_t names = 0;
     for (std::size_t i = 0; i < n; i++) {
         const std::size_t e = 0x30 + i * 12;
         Row r;
@@ -307,7 +326,9 @@ bool param_read(const Bytes& p, const Layouts& layouts, Param& out) {
         if (i > 0 && data != be32(p, e - 12 + 4) + out.rowSize) return false;
         r.data.assign(p.begin() + data, p.begin() + data + out.rowSize);
         r.named = name != 0;
-        if (r.named) r.name = cstr(p, name, p.size() - name);
+        if (r.named) r.name = cstr(p, name, kName);
+        names += r.name.size();
+        if (names > kMost * p.size()) return false;   // (rows may share a name: some tools write each once)
         out.rows.push_back(std::move(r));
     }
     const std::size_t end = n ? be32(p, 0x30 + 4) + n * std::size_t(out.rowSize) : std::size_t(be16(p, 4));
@@ -392,9 +413,11 @@ bool fmg_read(const Bytes& f, std::vector<Text>& out) {
     const std::size_t groups = be32(f, 0x0C), strings = be32(f, 0x10), offs = be32(f, 0x14);
     if (0x1C + groups * 12 > f.size() || offs + strings * 4 > f.size()) return false;
     out.clear();
+    std::size_t bytes = 0;   // (a text per string at most, and their bytes kMost times the file's: groups that share
+                             // strings would copy them again and again)
     for (std::size_t g = 0; g < groups; g++) {
         const std::size_t at = 0x1C + g * 12, first = be32(f, at), lo = be32(f, at + 4), hi = be32(f, at + 8);
-        if (hi < lo || first + (hi - lo) >= strings) return false;
+        if (hi < lo || first + (hi - lo) >= strings || out.size() + (hi - lo) >= strings) return false;
         for (std::size_t k = 0; k <= hi - lo; k++) {
             Text t;
             t.id = std::uint32_t(lo + k);
@@ -403,7 +426,8 @@ bool fmg_read(const Bytes& f, std::vector<Text>& out) {
             if (!t.none) {
                 std::size_t e = s;
                 while (e + 1 < f.size() && (f[e] || f[e + 1])) e += 2;
-                if (e + 1 >= f.size()) return false;
+                bytes += e - s;
+                if (e + 1 >= f.size() || bytes > kMost * f.size()) return false;
                 t.s.assign(f.begin() + s, f.begin() + e);
             }
             out.push_back(std::move(t));
@@ -505,8 +529,9 @@ struct Merger {
         std::map<Key, std::pair<std::size_t, Row>> added;   // rows the disc doesn't have: the mod that gave each
         std::vector<Key> addedOrder;
 
+        // The mod that changed one of the row's values first (its name doesn't count: see below).
         auto row_owner = [&](std::size_t i) {
-            for (std::size_t f = 0; f <= nf; f++)
+            for (std::size_t f = 0; f < nf; f++)
                 if (owner[i * (nf + 1) + f] != none) return owner[i * (nf + 1) + f];
             return none;
         };
@@ -521,7 +546,7 @@ struct Merger {
                     if (isNew) {
                         addedOrder.push_back(key);
                         r.used[m]++;
-                    } else if (it->second.second.data != row.data || it->second.second.name != row.name) {
+                    } else if (it->second.second.data != row.data) {
                         clash(it->second.first, m, key.first, "the row");
                     }
                     continue;
@@ -530,7 +555,7 @@ struct Merger {
                 const Row& base = disc.rows[i];
                 Row& to = merged.rows[i];
                 if (removedBy[i] != none) {
-                    if (row.data != base.data || row.name != base.name) clash(removedBy[i], m, key.first, "the row");
+                    if (row.data != base.data) clash(removedBy[i], m, key.first, "the row");
                     continue;
                 }
                 for (std::size_t f = 0; f < nf; f++) {
@@ -546,7 +571,9 @@ struct Merger {
                     }
                 }
                 // (A row's name is for editors: the game doesn't read it. The first mod's that changes it, and no
-                // clash: mods made with other tools often name every row their own way.)
+                // clash: mods made with other tools often name every row their own way. So a row a mod only renames
+                // is one it doesn't change: a lower mod may still remove it, and rows two mods add with the same
+                // values are the same row, the first one's name kept.)
                 if (row.name != base.name || row.named != base.named) {
                     std::size_t& o = owner[i * (nf + 1) + nf];
                     if (o == none) {
@@ -681,6 +708,28 @@ bool read_layouts(const Bytes& file, Layouts& out) {
 bool merge(const Bytes& discFile, const std::vector<Bytes>& modFiles, const Layouts& layouts, Result& r) {
     r = Result{};
     r.used.assign(modFiles.size(), 0);
+    // A mod whose file is the disc's changes nothing (a copy kept beside its other files): it doesn't count, so it
+    // can't hide another mod's file either. Found as the files are first (so a copy hides nothing even when another
+    // mod's file can't be unpacked), then once unpacked (a copy packed another way).
+    r.copies.assign(modFiles.size(), false);
+    std::vector<std::size_t> changing;
+    for (std::size_t m = 0; m < modFiles.size(); m++)
+        if (modFiles[m] == discFile) r.copies[m] = true;
+        else changing.push_back(m);
+    const auto take_whole = [&](std::size_t m, std::string why) {
+        std::vector<bool> copies = std::move(r.copies);
+        r = Result{};
+        r.used.assign(modFiles.size(), 0);
+        r.copies = std::move(copies);
+        r.used[m] = 1;
+        r.whole = m;
+        r.why = std::move(why);
+        r.out = modFiles[m];
+        return true;
+    };
+    if (changing.empty()) return take_whole(0, "every copy is the disc's");
+    if (changing.size() == 1) return take_whole(changing[0], kCopies);
+
     const bool dcx = is_dcx(discFile);
     Bytes disc;
     if (dcx ? !undcx(discFile, disc) : (disc = discFile, false)) {
@@ -689,25 +738,15 @@ bool merge(const Bytes& discFile, const std::vector<Bytes>& modFiles, const Layo
     }
     std::vector<Bytes> mods(modFiles.size());
     for (std::size_t m = 0; m < modFiles.size(); m++)
-        if (is_dcx(modFiles[m]) ? !undcx(modFiles[m], mods[m]) : (mods[m] = modFiles[m], false)) {
+        if (r.copies[m]) mods[m] = disc;
+        else if (is_dcx(modFiles[m]) ? !undcx(modFiles[m], mods[m]) : (mods[m] = modFiles[m], false)) {
             r.error = "mod " + std::to_string(m + 1) + "'s file can't be unpacked";
             return false;
         }
-
-    // A mod whose file is the disc's changes nothing (a copy kept beside its other files): it doesn't count, so it
-    // can't hide another mod's file either.
-    std::vector<std::size_t> changing;
+    changing.clear();
     for (std::size_t m = 0; m < mods.size(); m++)
-        if (mods[m] != disc) changing.push_back(m);
-    const auto take_whole = [&](std::size_t m, std::string why) {
-        r = Result{};
-        r.used.assign(modFiles.size(), 0);
-        r.used[m] = 1;
-        r.whole = m;
-        r.why = std::move(why);
-        r.out = modFiles[m];
-        return true;
-    };
+        if (mods[m] == disc) r.copies[m] = true;
+        else changing.push_back(m);
     if (changing.empty()) return take_whole(0, "every copy is the disc's");
     if (changing.size() == 1) return take_whole(changing[0], kCopies);
 
@@ -745,6 +784,27 @@ bool merge(const Bytes& discFile, const std::vector<Bytes>& modFiles, const Layo
                                         [&](const BndFile& f) { return param_read(f.data, layouts, probe); });
         std::set<std::string> discNames;
         for (const BndFile& d : discFiles) discNames.insert(key_of(d.name));
+        // In a param archive, an entry of a mod's that the disc's doesn't have by name, with the ID of one of the
+        // disc's that the mod lacks by name, is that one renamed (a kit mod made its NA archive from the disc's
+        // other one: its entry 0x13 is TalkParam.param, the disc's TalkParamNA.param). The game finds an entry by
+        // its ID or place, not its name, so it is merged as that one, under the disc's name.
+        if (params)
+            for (std::size_t m = 0; m < mods.size(); m++) {
+                std::vector<std::pair<std::string, std::string>> renamed;   // its name -> the disc's
+                for (const auto& [key, f] : theirs[m]) {
+                    if (discNames.count(key)) continue;
+                    std::vector<std::string> to;
+                    for (const BndFile& d : discFiles)
+                        if (d.id == f.id && !theirs[m].count(key_of(d.name))) to.push_back(key_of(d.name));
+                    if (to.size() == 1) renamed.emplace_back(key, to[0]);
+                }
+                for (const auto& [from, to] : renamed) {
+                    if (theirs[m].count(to)) continue;   // (two of its entries with that ID: the first one)
+                    auto node = theirs[m].extract(from);
+                    node.key() = to;
+                    theirs[m].insert(std::move(node));
+                }
+            }
         if (!params)
             for (const std::size_t m : changing) {
                 std::set<std::string> names;
@@ -775,10 +835,17 @@ bool merge(const Bytes& discFile, const std::vector<Bytes>& modFiles, const Layo
             f.data = mg.entry(d.data, versions);
             out.push_back(std::move(f));
         }
-        // Entries the disc's archive doesn't have: the first mod's that has one gives it.
+        // Entries the disc's archive doesn't have: the first mod's that has one gives it, unless its ID is another
+        // entry's (two entries with one ID: which one the game would get isn't known). That one is left out.
+        std::set<std::uint32_t> ids;
+        for (const BndFile& f : out) ids.insert(f.id);
         for (std::size_t m = 0; m < mods.size(); m++)
             for (const auto& [key, f] : theirs[m]) {
                 if (known.count(key)) continue;
+                if (!ids.insert(f.id).second) {
+                    r.leftOut.emplace_back(m, base_name(f.name) + ", ID " + std::to_string(f.id));
+                    continue;
+                }
                 known.insert(key);
                 out.push_back(f);
                 r.used[m]++;
@@ -850,19 +917,21 @@ struct Have {
 
 // What one shared file came to at a start: whether a file was written for it, the log's lines, the clashes by pair
 // of mods, the line for "the first mod's, as before" (the summary's), and the mod whose file is used because the
-// copies above it are the disc's (another summary's).
+// copies above it are the disc's (another summary's). `retry`: it came from a file that couldn't be read or written
+// (a full disk, a file another program holds) or without the param layouts, so it isn't kept in list.txt and the
+// next start tries again.
 struct Outcome {
     std::string key;
-    bool file = false;
+    bool file = false, retry = false;
     std::string before, under;
     std::vector<std::string> lines;
     std::vector<std::pair<std::pair<std::string, std::string>, std::size_t>> pairs;
 };
 
 // list.txt: per file, "<rel lowercase>\t<key>\t<0 or 1>\t<before>\t<lines, kSep2 between>\t<pairs: lost kSep kept
-// kSep n, kSep2 between>\t<under>". The key: kListVersion, the disc file's size and time, and each mod's name, file
-// and its size and time.
-constexpr const char* kListVersion = "merge 2";
+// kSep n, kSep2 between>\t<under>". The key: kListVersion (a new one when what a file comes to changes, so each file
+// is merged again), the disc file's size and time, and each mod's name, file and its size and time.
+constexpr const char* kListVersion = "merge 3";
 constexpr char kSep = '\x1E', kSep2 = '\x1F';
 
 std::string stamp(const fs::path& p) {
@@ -884,6 +953,29 @@ std::vector<std::string> split_on(const std::string& s, char c) {
         if (e == std::string::npos) return out;
         at = e + 1;
     }
+}
+
+// The disc's own spelling of a path below USRDIR ('/'): a mod's may differ in case, which Linux tells apart. The
+// disc's file and the merged one are named so. Each folder is listed once a start (`listed`: the disc's folder, '/',
+// -> its names by their lowercase). "" when the disc has no such file.
+std::string disc_spelling(const fs::path& usr, const std::string& rel,
+                          std::map<std::string, std::map<std::string, std::string>>& listed) {
+    std::string at;
+    for (const std::string& part : split_on(rel, '/')) {
+        const auto [names, isNew] = listed.try_emplace(at);
+        if (isNew) {
+            std::error_code ec;
+            for (auto it = fs::directory_iterator(at.empty() ? usr : usr / from_utf8(at), ec);
+                 !ec && it != fs::directory_iterator(); it.increment(ec)) {
+                const std::string name = utf8(it->path().filename());
+                names->second.emplace(lower(name), name);
+            }
+        }
+        const auto name = names->second.find(lower(part));
+        if (name == names->second.end()) return {};
+        at += (at.empty() ? "" : "/") + name->second;
+    }
+    return at;
 }
 
 std::map<std::string, Outcome> read_list(const fs::path& p) {
@@ -929,37 +1021,64 @@ Outcome merge_one(const std::string& rel, const fs::path& discFile, const std::v
     Outcome o;
     Bytes disc;
     std::vector<Bytes> theirs(have.size());
-    bool readAll = read_file(discFile, disc);
+    const bool discRead = read_file(discFile, disc);
+    bool readAll = discRead;
     for (std::size_t k = 0; k < have.size(); k++) readAll = read_file(have[k].path, theirs[k]) && readAll;
     Result r;
-    if (!readAll || !merge(disc, theirs, layouts, r)) {
-        o.lines.push_back("[mods] " + rel + ": not merged (" + (readAll ? r.error : "a file can't be read") +
-                          "): " + names[0] + "'s is used whole");
+    bool merged = false;
+    std::string error = "a file can't be read";
+    if (readAll) {
+        // (a made-up file can still ask for more memory than there is: then this file isn't merged, the others are)
+        try {
+            merged = merge(disc, theirs, layouts, r);
+            error = r.error;
+        } catch (const std::exception& e) {
+            r = Result{};
+            error = std::string("it can't be merged: ") + e.what();
+            o.retry = true;
+        }
+    }
+    // When the game gets the w-th mod's file whole: each other mod whose file changes something else lost to it,
+    // once for the file (the Mods window's "replaced by" note).
+    const auto lost_to = [&](std::size_t w) {
+        std::map<std::pair<std::string, std::string>, std::size_t> pairs;
+        for (std::size_t k = 0; k < have.size(); k++) {
+            const bool copy = k < r.copies.size() ? r.copies[k] : discRead && theirs[k] == disc;
+            if (k != w && !copy && theirs[k] != theirs[w]) pairs[{names[k], names[w]}]++;
+        }
+        o.pairs.assign(pairs.begin(), pairs.end());
+    };
+    if (!merged) {
+        o.retry = o.retry || !readAll;
+        o.lines.push_back("[mods] " + rel + ": not merged (" + error + "): " + names[0] + "'s is used whole");
+        lost_to(0);
         return o;
     }
-    std::map<std::pair<std::string, std::string>, std::size_t> pairs;
     if (r.whole != std::size_t(-1)) {
         // One mod's file, whole: written here only when a mod above it has a copy of the disc's, which the game
         // would get otherwise.
-        for (std::size_t k = 0; k < have.size(); k++)
-            if (k != r.whole && theirs[k] != disc) pairs[{names[k], names[r.whole]}]++;
-        o.pairs.assign(pairs.begin(), pairs.end());
+        lost_to(r.whole);
         if (r.whole == 0) {
             o.before = rel + " (" + r.why + ")";
             return o;
         }
         o.file = write_file(outFile, r.out);
-        if (!o.file)
+        if (!o.file) {
+            o.retry = true;
             o.lines.push_back("[mods] " + rel + ": " + names[r.whole] + "'s can't be written in the merged files' "
                               "folder: " + names[0] + "'s is used");
-        else if (r.why == kCopies)
+            lost_to(0);
+        } else if (r.why == kCopies) {
             o.under = names[r.whole];
-        else
+        } else {
             o.lines.push_back("[mods] " + rel + ": " + names[r.whole] + "'s, whole (" + r.why + ")");
+        }
         return o;
     }
     if (!write_file(outFile, r.out)) {
+        o.retry = true;
         o.lines.push_back("[mods] " + rel + ": the merged file can't be written: " + names[0] + "'s is used whole");
+        lost_to(0);
         return o;
     }
     o.file = true;
@@ -981,6 +1100,9 @@ Outcome merge_one(const std::string& rel, const fs::path& discFile, const std::v
     }
     if (r.clashes.size() > shown)
         o.lines.push_back("[mods]   ... and " + std::to_string(r.clashes.size() - shown) + " more");
+    for (const auto& [m, entry] : r.leftOut)
+        o.lines.push_back("[mods]   " + entry + ": " + names[m] + "'s left out, as another entry has that ID");
+    std::map<std::pair<std::string, std::string>, std::size_t> pairs;
     for (const Clash& x : r.clashes) pairs[{names[x.lost], names[x.kept]}]++;
     o.pairs.assign(pairs.begin(), pairs.end());
     return o;
@@ -1040,9 +1162,12 @@ void run() {
     std::size_t merged = 0, read = 0;
     std::vector<std::string> asBefore;   // files the first mod gives whole, as without merging: one line for all
     std::map<std::string, std::vector<std::string>> under;   // a mod's files used under copies of the disc's
+    std::map<std::string, std::map<std::string, std::string>> listed;   // (disc_spelling's)
     for (const auto& [low, have] : owners) {
         if (have.size() < 2) continue;
-        const fs::path discFile = usr / from_utf8(have[0].rel), outFile = files / from_utf8(have[0].rel);
+        const std::string rel = disc_spelling(usr, have[0].rel, listed);
+        if (rel.empty()) continue;
+        const fs::path discFile = usr / from_utf8(rel), outFile = files / from_utf8(rel);
         const std::string discStamp = stamp(discFile);
         if (discStamp.empty()) continue;
         std::vector<std::string> names;
@@ -1067,18 +1192,19 @@ void run() {
                     std::fprintf(stderr, "[mods] params: the disc's param layouts (paramdef) can't be read: files "
                                          "that hold params are taken whole\n");
             }
-            o = merge_one(have[0].rel, discFile, have, names, layouts, outFile);
+            o = merge_one(rel, discFile, have, names, layouts, outFile);
             o.key = key;
+            o.retry = o.retry || layouts.empty();
         }
         for (const std::string& line : o.lines) std::fprintf(stderr, "%s\n", line.c_str());
         if (!o.before.empty()) asBefore.push_back(o.before);
-        if (!o.under.empty()) under[o.under].push_back(have[0].rel);
+        if (!o.under.empty()) under[o.under].push_back(rel);
         for (const auto& [pair, n] : o.pairs) pairs[pair] += n;
         if (o.file) {
             written.insert(low);
             merged++;
         }
-        now[low] = std::move(o);
+        if (!o.retry) now[low] = std::move(o);
     }
     prune(files, written);
     write_list(dir / "list.txt", now);
@@ -1127,8 +1253,15 @@ std::vector<Pair> last_clashes() {
 
 }  // namespace ui::mods_merge
 
-// des_ui.h: for des_vram.cpp, after the mods in use are known and before the game opens a file.
+// des_ui.h: for des_vram.cpp, after the mods in use are known and before the game opens a file. Nothing thrown gets
+// past this C hook: PS3_VFS_MODS is set last, so after a throw the first mod gives each file whole, as before.
 extern "C" void des_ui_mods_merge(void) {
     if (const char* v = std::getenv("DES_UI"); v && !std::strcmp(v, "0")) return;
-    ui::mods_merge::run();
+    try {
+        ui::mods_merge::run();
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "[mods] shared files: not merged (%s), the first mod's used whole\n", e.what());
+    } catch (...) {
+        std::fprintf(stderr, "[mods] shared files: not merged (an error), the first mod's used whole\n");
+    }
 }

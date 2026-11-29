@@ -6,6 +6,7 @@
 // and "mods_check: N passed, M failed"; exit 1 on a failure. The same on every platform (CI runs it on Windows and
 // Linux, host.yml). Built on demand: cmake --build <build> --target mods_check.
 #include "mods.hpp"
+#include "mods_profile.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -59,6 +60,7 @@ void run(const char* name, const std::function<std::string(const fs::path&)>& bo
     ps3_setenv("PS3_VFS_MODS", "");
     ps3_setenv("DES_MODS_DIR", "");
     ps3_setenv("PS3_VFS_ROOT", "");
+    ps3_setenv("DES_MODS_PROFILE", "");
     std::string problem;
     try {
         problem = body(dir);
@@ -617,6 +619,284 @@ int main() {
         apply(t / "nothing");
         return all({expect(patches == "given.yml", "PS3_PATCHES " + patches), expect(gameplay, "not gameplay"),
             expect(alone, "given alone: " + gameplay_names()), expect(!gameplay_in_use(), "gameplay after")});
+    });
+
+    // ---- A mod profile (mods_profile.hpp, docs/143 section 2c) ----
+    run("profile_parse", [](const fs::path& t) {
+        namespace mp = ui::mods_profile;
+        write(t / "A" / "x");
+        write(t / "sub" / "B" / "x");
+        write(t / "C" / "x");
+        const mp::Profile p = mp::parse(R"(# a profile a mod manager wrote
+profileVersion = "v1"
+savefile = "x.sl2"
+[[supports]]
+game = "DemonsSouls"
+since = "0.2.1"
+
+[[packages]]
+id = "a"
+path = 'A'
+[[packages]]
+id = "b"
+path = "sub/B"   # (a basic string)
+enabled = false
+load_after = [ { id = "a", optional = false },
+               { id = "c", optional = false }, ]
+[[packages]]
+id = "c"
+path = 'C'
+load_before = [{ id = "a", optional = false }, { id = "gone", optional = true }]
+[[packages]]
+id = "x"
+path = 'Not there'
+
+[[natives]]
+path = 'n/plugin.dll'
+[[natives]]
+path = 'n/off.dll'
+enabled = false
+)", t);
+        // me3's load order: c (before a), a, b (after both); the port's is that reversed. x isn't there.
+        const bool order = p.packages.size() == 3 && p.packages[0].id == "b" && p.packages[1].id == "a" &&
+                           p.packages[2].id == "c";
+        return all({expect(p.problem.empty(), "problem: " + p.problem), expect(order, "order wrong"),
+            expect(order && p.packages[1].path == t / "A", "a's path " + (order ? utf8(p.packages[1].path) : "")),
+            expect(order && p.packages[0].path == t / "sub/B" && !p.packages[0].enabled, "b's path or enabled"),
+            expect(order && p.packages[2].enabled && p.packages[2].named, "c not on, or not named"),
+            expect(p.missing.size() == 1 && p.missing[0].id == "x", "x not passed over"),
+            expect(p.natives.size() == 2 && p.natives[0].enabled && !p.natives[1].enabled &&
+                       p.natives[0].path == t / "n/plugin.dll", "natives"),
+            expect(p.notes.size() == 1 && p.notes[0].find("savefile") == 0, "notes")});
+    });
+    run("profile_me3_order", [](const fs::path& t) {
+        // me3's own tests (crates/mod-protocol/src/dependency.rs), and other cases worked through its sort.
+        namespace mp = ui::mods_profile;
+        for (const char* d : {"pkg1", "pkg2", "pkg3", "pkg4", "pkg5", "A", "B", "C", "D"}) write(t / d / "x");
+        auto order = [&](const std::string& body) {
+            const mp::Profile p = mp::parse("profileVersion = \"v1\"\n" + body, t);
+            if (!p.problem.empty()) return "problem: " + p.problem;
+            std::string s;
+            for (const mp::Package& pkg : p.packages) s += (s.empty() ? "" : ",") + pkg.id;
+            return s;   // (the port's order: me3's reversed)
+        };
+        auto pkg = [](const char* id, const char* extra = "") {
+            return std::string("[[packages]]\nid = \"") + id + "\"\npath = '" + id + "'\n" + extra;
+        };
+        const char* after2 = "load_after = [{ id = \"pkg2\", optional = false }]\n";
+        const std::string beforeAfter =
+            order(pkg("pkg1", after2) + pkg("pkg2") +
+                  pkg("pkg3", "load_after = [{ id = \"pkg2\", optional = false }]\n"
+                              "load_before = [{ id = \"pkg1\", optional = false }]\n"));
+        const std::string loadsAfter = order(pkg("pkg1", after2) + pkg("pkg2") + pkg("pkg3"));
+        const char* before2 = "load_before = [{ id = \"pkg2\", optional = false }]\n";
+        const std::string keepsOrder =
+            order(pkg("pkg1") + pkg("pkg2") + pkg("pkg3", before2) + pkg("pkg4", before2) + pkg("pkg5"));
+        const std::string afterFirst =
+            order(pkg("A") + pkg("B") + pkg("C", "load_after = [{ id = \"A\", optional = false }]\n"));
+        const std::string beforeFirst = order(pkg("A") + pkg("B") + pkg("C") +
+                                              pkg("D", "load_before = [{ id = \"A\", optional = false }]\n"));
+        const std::string twoChains = order(pkg("A", "load_after = [{ id = \"B\", optional = false }]\n") + pkg("B") +
+                                            pkg("C", "load_after = [{ id = \"D\", optional = false }]\n") + pkg("D"));
+        const mp::Profile same = mp::parse("profileVersion = \"v1\"\n[[packages]]\nid = \"x\"\npath = 'A'\n"
+                                           "[[packages]]\nid = \"x\"\npath = 'B'\n", t);
+        return all({expect(beforeAfter == "pkg1,pkg3,pkg2", "before and after: " + beforeAfter),
+            expect(loadsAfter == "pkg3,pkg1,pkg2", "loads after: " + loadsAfter),
+            expect(keepsOrder == "pkg5,pkg2,pkg4,pkg3,pkg1", "keeps the order: " + keepsOrder),
+            expect(afterFirst == "B,C,A", "C after A: " + afterFirst),
+            expect(beforeFirst == "C,B,A,D", "D before A: " + beforeFirst),
+            expect(twoChains == "C,D,A,B", "two chains: " + twoChains),
+            expect(same.problem.empty() && same.packages.size() == 1 && same.packages[0].path == t / "B",
+                   "the same id twice: the later package in the first one's place")});
+    });
+    run("profile_toml_forms", [](const fs::path& t) {
+        // As me3's own TOML writer lays a profile out: a package's load_after as [[packages.load_after]].
+        namespace mp = ui::mods_profile;
+        write(t / "A" / "x");
+        write(t / "B" / "x");
+        const mp::Profile written = mp::parse(R"(profileVersion = "v1"
+
+[[supports]]
+game = "demonssouls"
+
+[[packages]]
+id = "b"
+path = "B"
+enabled = true
+
+[[packages.load_before]]
+id = "a"
+optional = false
+
+[[packages]]
+id = "a"
+path = "A"
+enabled = true
+
+[debug_properties]
+"some.thing" = true
+x.y = 1
+)", t);
+        const mp::Profile singular = mp::parse("profileVersion = \"v1\"\n[[package]]\nsource = 'A'\n"
+                                               "[[native]]\npath = 'n.dll'\n", t);
+        const bool order = written.packages.size() == 2 && written.packages[0].id == "a" &&
+                           written.packages[1].id == "b";
+        return all({expect(written.problem.empty(), "written: " + written.problem), expect(order, "written: order"),
+            expect(written.notes.size() == 1 && written.notes[0].find("debug_properties") == 0, "written: notes"),
+            expect(singular.problem.empty() && singular.packages.size() == 1 && singular.packages[0].path == t / "A" &&
+                       singular.natives.size() == 1 && singular.notes.empty(),
+                   "[[package]] and [[native]]: " + singular.problem)});
+    });
+    run("profile_problems", [](const fs::path& t) {
+        namespace mp = ui::mods_profile;
+        write(t / "A" / "x");
+        write(t / "B" / "x");
+        auto problem = [&](const std::string& text) { return mp::parse(text, t).problem; };
+        const std::string v1 = "profileVersion = \"v1\"\n";
+        const std::string none = problem(v1);
+        const std::string noVersion = problem("[[packages]]\npath = 'A'\n");
+        const std::string other = problem(v1 + "[[supports]]\ngame = \"eldenring\"\n");
+        const std::string supportsText = problem(v1 + "supports = 'eldenring'\n");
+        const std::string circle = problem(v1 + "[[packages]]\nid = \"a\"\npath = 'A'\nload_after = [\"b\"]\n"
+                                                "[[packages]]\nid = \"b\"\npath = 'B'\nload_after = [\"a\"]\n");
+        const std::string missing = problem(v1 + "[[packages]]\npath = 'A'\nload_after = [{ id = \"gone\" }]\n");
+        const std::string missingFolder = problem(v1 + "[[packages]]\nid = \"g\"\npath = 'Gone'\n[[packages]]\n"
+                                                       "path = 'A'\nload_after = [{ id = \"g\" }]\n");
+        const std::string noPath = problem(v1 + "[[packages]]\nid = \"a\"\n");
+        const std::string bad = problem(v1 + "[[packages]\n");
+        const std::string unnamed = problem(v1 + "[[packages]]\npath = 'A'\n[[packages]]\npath = 'B'\n"
+                                                 "load_before = ['A']\n");   // (an unnamed id is its whole path)
+        const std::string unnamedWhole = problem(v1 + "[[packages]]\npath = 'A'\n[[packages]]\npath = 'B'\n"
+                                                      "load_before = ['" + utf8(t / "A") + "']\n");
+        const std::string notUtf8 = problem(v1 + "[[packages]]\npath = 'Arm\xE9'\n");
+        const std::string surrogate = problem(v1 + "[[packages]]\npath = \"A\\uD800\"\n");
+        const std::string tooBig = problem(v1 + "[[packages]]\npath = \"A\\UFFFFFFFF\"\n");
+        const std::string notHex = problem(v1 + "x = \"\\uZZZZ\"\n");
+        const std::string deep = problem(v1 + "x = " + std::string(200000, '['));
+        const std::string twice = problem(v1 + "x = 1\nx = 2\n");
+        const std::string tableTwice = problem(v1 + "[[packages]]\npath = 'A'\n[packages]\n");
+        const std::string headerTwice = problem(v1 + "[a]\n[a]\n");
+        const std::string minus = problem(v1 + "x = -\n");
+        const std::string underscore = problem(v1 + "x = _\n");
+        const std::string floatValue = problem(v1 + "x = 1.5\n");
+        const std::string both = problem(v1 + "[[package]]\npath = 'A'\n[[packages]]\npath = 'B'\n");
+        const std::string notTables = problem(v1 + "packages = ['A']\n");
+        auto has = [](const std::string& s, const char* what) { return s.find(what) != std::string::npos; };
+        return all({expect(none.empty(), "empty profile: " + none), expect(!noVersion.empty(), "no version taken"),
+            expect(has(other, "other games"), "other game: " + other),
+            expect(!supportsText.empty(), "supports as text taken"),
+            expect(has(circle, "circle"), "circle: " + circle), expect(has(missing, "gone"), "missing: " + missing),
+            expect(has(missingFolder, "must load after g"), "a folder that isn't there: " + missingFolder),
+            expect(!noPath.empty(), "no path taken"), expect(has(bad, "can't be read"), "bad: " + bad),
+            expect(!unnamed.empty(), "unnamed by its short path taken"),
+            expect(unnamedWhole.empty(), "unnamed by its whole path: " + unnamedWhole),
+            expect(has(notUtf8, "UTF-8"), "not UTF-8: " + notUtf8), expect(!surrogate.empty(), "\\uD800 taken"),
+            expect(!tooBig.empty(), "\\UFFFFFFFF taken"), expect(!notHex.empty(), "\\uZZZZ taken"),
+            expect(has(deep, "64 deep"), "deep: " + deep), expect(has(twice, "twice"), "a key twice: " + twice),
+            expect(!tableTwice.empty(), "[packages] after [[packages]] taken"),
+            expect(has(headerTwice, "twice"), "[a] twice: " + headerTwice), expect(!minus.empty(), "'-' taken"),
+            expect(!underscore.empty(), "'_' taken"), expect(!floatValue.empty(), "a float taken"),
+            expect(has(both, "both"), "packages and package: " + both),
+            expect(!notTables.empty(), "packages as text taken")});
+    });
+    run("profile_apply", [](const fs::path& t) {
+        write(t / "mods" / "A" / "menu" / "m.tpf");
+        write(t / "mods" / "B" / "menu" / "m.tpf");
+        write(t / "mods" / "C" / "menu" / "m.tpf");
+        write(t / "other" / "D" / "menu" / "m.tpf");
+        write_order(t / "mods", {{"B", true}});   // (the profile is used in its place)
+        write(t / "mods" / "soulbrandt.me3",
+              "profileVersion = \"v1\"\n[[packages]]\npath = 'C'\n[[packages]]\npath = 'Gone'\n[[packages]]\n"
+              "path = '" + utf8(t / "other" / "D") + "'\n[[packages]]\npath = 'A'\n[[packages]]\npath = 'B'\n"
+              "enabled = false\n");
+        const std::vector<Mod> before = scan(t / "mods");   // (no start has taken the profile yet: the order file)
+        apply(t);   // (no DES_MODS given)
+        const std::vector<Mod> listed = scan(t / "mods");
+        const std::string want = utf8(t / "mods" / "A") + "|" + utf8(t / "other" / "D") + "|" + utf8(t / "mods" / "C");
+        const bool named = listed.size() == 4 && listed[0].name == "B" && !listed[0].enabled && listed[1].name == "A" &&
+                           listed[2].name == "D" && listed[3].name == "C" && listed[3].enabled;
+        return all({expect(before.size() == 3 && before[0].name == "B" && before[0].enabled,
+                   "before the start: not the order file's"),
+            expect(named, std::to_string(listed.size()) + " listed, or the order is wrong"),
+            expect(env("PS3_VFS_MODS") == want, "PS3_VFS_MODS " + env("PS3_VFS_MODS")),
+            expect(profile_in_use() == t / "mods" / "soulbrandt.me3", "profile " + utf8(profile_in_use()))});
+    });
+    run("profile_names", [](const fs::path& t) {
+        // Folders elsewhere: two called the same, one given with a '/' at the end, one with the profile's id.
+        write(t / "mods" / "keep.txt");
+        for (const char* d : {"x1/mod", "x2/mod", "D", "x3/folder"}) write(t / d / "menu" / "m.tpf");
+        const std::string s = std::string(1, '/');
+        write(t / "mods" / "soulbrandt.me3",
+              "profileVersion = \"v1\"\n[[packages]]\npath = '" + utf8(t / "x1" / "mod") + "'\n[[packages]]\npath = '" +
+                  utf8(t / "x2" / "mod") + "'\n[[packages]]\npath = '" + utf8(t / "D") + s + "'\n[[packages]]\n"
+                  "id = \"Tex\"\npath = '" + utf8(t / "x3" / "folder") + "'\n");
+        apply(t);
+        const std::vector<Mod> m = scan(t / "mods");
+        std::string names;
+        for (const Mod& x : m) names += (names.empty() ? "" : ",") + x.name;
+        return expect(names == "Tex,D,mod,mod (2)", "names: " + names);
+    });
+    run("profile_and_a_list", [](const fs::path& t) {
+        write(t / "mods" / "A" / "menu" / "m.tpf");
+        write(t / "mods" / "B" / "menu" / "m.tpf");
+        write_order(t / "mods", {{"A", true}, {"B", true}});
+        write(t / "mods" / "soulbrandt.me3", "profileVersion = \"v1\"\n[[packages]]\npath = 'A'\n[[packages]]\n"
+                                             "path = 'B'\n");   // (B loads later, so B gives shared files)
+        apply(t, "A|B");   // (a list given: the order file's order, not the profile's)
+        const std::string listed = env("PS3_VFS_MODS");
+        const bool noProfile = profile_in_use().empty();
+        const std::vector<Mod> scanned = scan(t / "mods", "A|B");
+        ps3_setenv("PS3_VFS_MODS", "");
+        apply(t);
+        return all({expect(listed == utf8(t / "mods" / "A") + "|" + utf8(t / "mods" / "B") && noProfile,
+                   "with a list: " + listed),
+            expect(scanned.size() == 2 && scanned[0].name == "A", "scan with a list: not the order file's order"),
+            expect(env("PS3_VFS_MODS") == utf8(t / "mods" / "B") + "|" + utf8(t / "mods" / "A"),
+                   "with the profile: " + env("PS3_VFS_MODS"))});
+    });
+    run("profile_bad_text", [](const fs::path& t) {
+        // A profile saved in another encoding, and one with a code point no path can hold: never a crash.
+        write(t / "mods" / "A" / "menu" / "m.tpf");
+        write_order(t / "mods", {{"A", true}});
+        write(t / "mods" / "soulbrandt.me3", "profileVersion = \"v1\"\n[[packages]]\npath = 'Armure \xE9pique'\n");
+        apply(t);
+        const std::string ansi = env("PS3_VFS_MODS");
+        const bool ansiNoProfile = profile_in_use().empty();
+        write(t / "mods" / "soulbrandt.me3", "profileVersion = \"v1\"\n[[packages]]\npath = \"A\\uDFFF\"\n");
+        ps3_setenv("PS3_VFS_MODS", "");
+        apply(t);
+        return all({expect(ansi == utf8(t / "mods" / "A") && ansiNoProfile, "not UTF-8: " + ansi),
+            expect(env("PS3_VFS_MODS") == utf8(t / "mods" / "A") && profile_in_use().empty(),
+                   "a surrogate: " + env("PS3_VFS_MODS"))});
+    });
+    run("profile_given_and_unusable", [](const fs::path& t) {
+        write(t / "mods" / "A" / "menu" / "m.tpf");
+        write(t / "mods" / "B" / "menu" / "m.tpf");
+        write_order(t / "mods", {{"B", true}});
+        write(t / "elsewhere.me3", "profileVersion = \"v1\"\n[[packages]]\npath = '" + utf8(t / "mods" / "A") + "'\n");
+        ps3_setenv("DES_MODS_PROFILE", utf8(t / "elsewhere.me3").c_str());
+        apply(t);
+        const std::string given = env("PS3_VFS_MODS");
+        ps3_setenv("PS3_VFS_MODS", "");
+        apply(t, "B");   // (a list given: not the profile)
+        const std::string listed = env("PS3_VFS_MODS");
+        const bool listNoProfile = profile_in_use().empty();
+        write(t / "elsewhere.me3", "profileVersion = \"v2\"\n");
+        ps3_setenv("PS3_VFS_MODS", "");
+        apply(t);   // (a profile that can't be used: the order file)
+        const std::string unusable = env("PS3_VFS_MODS");
+        const bool unusableNoProfile = profile_in_use().empty();
+        // DES_MODS_PROFILE naming no file: the mods folder's own profile.
+        write(t / "mods" / "soulbrandt.me3", "profileVersion = \"v1\"\n[[packages]]\npath = 'A'\n");
+        ps3_setenv("DES_MODS_PROFILE", utf8(t / "nope.me3").c_str());
+        ps3_setenv("PS3_VFS_MODS", "");
+        apply(t);
+        return all({expect(given == utf8(t / "mods" / "A"), "given profile: " + given),
+            expect(listed == utf8(t / "mods" / "B") && listNoProfile, "with a list: " + listed),
+            expect(unusable == utf8(t / "mods" / "B") && unusableNoProfile, "unusable profile: " + unusable),
+            expect(env("PS3_VFS_MODS") == utf8(t / "mods" / "A") &&
+                       profile_in_use() == t / "mods" / "soulbrandt.me3",
+                   "DES_MODS_PROFILE with no file: " + env("PS3_VFS_MODS"))});
     });
 
     // ---- Param files two mods have: merged (mods_merge.cpp), so not "covered" ----

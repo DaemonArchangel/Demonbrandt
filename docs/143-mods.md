@@ -69,7 +69,8 @@ Everything is in one list, so Up and Down reach it all with a pad.
   starts. A card that differs from this session says "after a restart" until then, and the summary says to restart
   (also when only the order changed), with **Restart now** (section 2b).
 - **The order file:** `mods\load_order.txt` holds the order and which mods are on (section 2a). The Mods window writes
-  it at every change; the game reads it at start.
+  it at every change; the game reads it at start. A mod manager may give a profile in me3's format in its place
+  (section 2c).
 - **The order:** the file's, then the folders it doesn't name, A to Z. When two mods that are on have the same file,
   the higher one gives it. Param files, text and equipment pieces are the exception: they are merged (section 4d).
 - **Same files:** when mods that are on share files, the card of each mod that loses some says which mod is higher in
@@ -115,8 +116,8 @@ alone. The game never writes anywhere else for mods, and never changes a mod's f
   every change.
 - **Online play** is decided from the files, not from anything a mod says about itself (section 3). A mod that changes
   how the game plays keeps the session offline, whatever the manager or the mod's own notes say.
-- **Not read:** a manager's manifest or any other file in the mods folder (other than mod folders and the order
-  file).
+- **Not read:** a manager's manifest or any other file in the mods folder (other than mod folders, the order file
+  and a mod profile, section 2c).
 
 ## 2b. Restart now
 
@@ -140,7 +141,76 @@ is the same restart as Settings' (`menu_pages.cpp`'s `restart_now`), so a second
   under the page say so ("→ Restart now", the pad's or the keyboard's Right) while the list has the focus. Alpha UI
   shows it first among the buttons at the top of the list.
 - **Not shown** when the mods were set when the game started (`DES_MODS` from the environment or pinned in
-  `settings.ini`), as nothing can be changed then.
+  `settings.ini`), or come from a mod profile (section 2c), as nothing can be changed then.
+
+## 2c. A mod profile in me3's format
+
+Mod managers for the later PC games of this series write a mod profile for me3, their mod loader: a small TOML file
+that lists the mods (packages) and their order. Soulbrandt reads the same format, so a manager can give it a profile
+in place of `load_order.txt`.
+
+- **Where:** `mods\soulbrandt.me3`, or the file `DES_MODS_PROFILE` names. When it is there and can be used, it decides
+  which mods are on and their order; `load_order.txt` is not read (and not changed).
+- **The format,** me3's `v1` profile:
+
+  ```toml
+  profileVersion = "v1"
+
+  [[supports]]
+  game = "demonssouls"
+
+  [[packages]]
+  id = "armour"
+  path = 'Armour'      # relative to the profile's folder, or a full path
+
+  [[packages]]
+  id = "textures"
+  path = 'D:\Mods\Textures'
+  load_after = [{ id = "armour", optional = true }]
+
+  [[packages]]
+  path = 'Old Fonts'
+  enabled = false
+
+  [[natives]]
+  path = 'plugins\something.dll'
+  ```
+
+  - **The order is me3's** (the same steps as its code): packages load in the file's order, moved by `load_after` and
+    `load_before`. Each of those names an `id`, with `optional = true` when the other may be missing. A package that
+    is off still takes part in the order, as in me3. Where two packages have the same file, the one that loads
+    **later** gives it, as in me3. The Mods window lists them the other way round, the one that gives a file first, as
+    it does for the order file.
+  - A package without an `id` is named by its full path, as in me3, so another package's `load_after` names it by that
+    path. `enabled = false` keeps it off.
+  - A package may be a folder of the mods folder, or any folder elsewhere. The Mods window shows a folder of the mods
+    folder by its own name, and a folder elsewhere by its `id` (or its folder's name when it has none). Two mods with
+    the same name are told apart with "(2)", "(3)".
+  - A package whose folder isn't there is passed over before the order is worked out, as in me3. The log names it.
+  - The mods folder's folders the profile doesn't name come after, off.
+  - me3's other spellings work too: `[[package]]` for `[[packages]]`, `[[native]]` for `[[natives]]`, and `source` for
+    a package's `path`.
+- **Read once, at the start.** A profile written or changed while the game runs is used from the next start.
+- **Not used:** natives (plugins) are listed in the log, not loaded: Soulbrandt has no plugins yet. Keys me3 has for its
+  own games (`savefile`, `start_online`, `disable_arxan`, `mem_patch`, `debug_properties` and others) are named in the
+  log and passed over.
+- **When it isn't used:**
+  - the profile can't be read: it isn't UTF-8, or it isn't TOML (a key given twice, an escape that isn't one, ...);
+  - it has another `profileVersion`, or lists only other games under `[[supports]]`;
+  - a package has no `path`;
+  - a package must load after or before one that isn't in the profile or whose folder isn't there (not optional);
+  - `load_after` and `load_before` go round in a circle.
+
+  The log says why, and the order file is used as before.
+- **The Mods window** shows the mods as the profile has them, and can't change them: the note says they come from the
+  profile and to change the profile (or remove it) instead. **Restart now** isn't shown.
+- **`DES_MODS` or `PS3_VFS_MODS`** given for a test run (section 6) still win over a profile. With `DES_MODS`, the Mods
+  window lists the mods in the order file's order.
+- **`DES_MODS_PROFILE` naming no file:** the log says so, and the mods folder's `soulbrandt.me3` is used if there is one.
+- **Online play** is decided from the files, as for any mod (section 3).
+- The reader takes the TOML a profile needs: comments, bare, quoted and dotted keys, basic and literal strings,
+  booleans, integers, arrays (over several lines too), inline tables, `[table]` and `[[array of tables]]` (with dotted
+  names too). Not multi-line strings, floats or dates (me3's profile has none).
 
 ## 3. Mods and online play
 
@@ -271,8 +341,14 @@ changes of both.
   (`paramdef/paramdef.paramdefbnd.dcx`). The merged file has every value a mod changes, every row a mod adds, and not
   the rows a mod removes. A param a mod laid out differently from the disc's is taken whole. Row names are taken from
   the higher mod that changes them, with no clash: the game doesn't read them, and mods made with other tools often
-  name every row their own way. Rows stay in the disc's order; a row a mod adds goes where its ID sorts, when the
-  disc's rows are sorted (the game may look a row up by halving).
+  name every row their own way. So a row a mod only renames counts as unchanged (a lower mod can still remove it),
+  and a row two mods add with the same values but other names is one row. Rows stay in the disc's order; a row a mod
+  adds goes where its ID sorts, when the disc's rows are sorted (the game may look a row up by halving).
+- **Params in an archive:** each has a name and a number (its ID), and a mod's is found by its name. A param a mod
+  has under another name, with the ID of one of the disc's that the mod lacks, is that param renamed: it is merged as
+  that one, under the disc's name. (One published mod built its NA archive from the disc's other one, so its talk
+  param has the other archive's name.) A file a mod adds with an ID another file in the archive has is left out,
+  with a log line: with two files of one ID, which one the game gets isn't known.
 - **Text:** each text file in the archive is merged by text ID: a name or description from the mod that changes it,
   added or removed as the mods do.
 - **Equipment pieces:** each part (the model, the textures) from the mod that changes it, so one mod's model and
@@ -281,20 +357,27 @@ changes of both.
 - **When two change the same value or text:** the higher mod's is used, as with a whole file. The log names each one:
   `ItemLotParam.param row 320120 lotItemBasePoint06: <higher mod>'s kept, <lower mod>'s left out`, and the lower
   mod's card says some of its changes are replaced by the higher one (from the last start).
-- **A copy of the disc's own file** in a mod changes nothing, so it no longer hides a lower mod's file. One published
-  armour mod carries 30 of the disc's equipment pieces unchanged: above a texture mod it hid that mod's textures for
-  them, and now they show.
-- **Where:** `<data folder>\mod_merged\files`, laid out as the game's folder, read ahead of the mods. A DCX is
-  written as a DFLT DCX, which the game reads. `list.txt` beside it keeps what each file came to, with its files'
-  sizes and times, so only a file that changed is read again: about 2 s the first time for three large mods, 0.13 s
-  after. Turning mods off removes the files.
+- **A copy of the disc's own file** in a mod, as it is or packed another way, changes nothing, so it no longer hides
+  a lower mod's file, and the lower mod's card doesn't count it as replaced. One published armour mod carries 30 of
+  the disc's equipment pieces unchanged: above a texture mod it hid that mod's textures for them, and now they show.
+- **A file that can't be merged** (a mod's copy that can't be unpacked or read, or isn't laid out as the disc's):
+  the higher mod gives the whole file, as before, with a log line, and the lower mods' cards say that file of theirs
+  is replaced. A mod's file is read only as far as its sizes add up, so a broken or made-up one can't stall the start
+  or use up the memory.
+- **Where:** `<data folder>\mod_merged\files`, laid out and named as the game's folder (whatever case the mods use),
+  read ahead of the mods. A DCX is written as a DFLT DCX, which the game reads. `list.txt` beside it keeps what each
+  file came to, with its files' sizes and times, so only a file that changed is read again: about 2 s the first time
+  for three large mods, 0.13 s after. A file that couldn't be read or written (a full disk, a file another program
+  holds open), or that was merged without the disc's param layouts, isn't kept there, so the next start tries it
+  again. Turning mods off removes the files.
 - **Scripts and maps** aren't merged: the higher mod gives the whole file. A Lua script has no safe automatic merge.
 - The log has a line per file merged, one for the files given whole as before (and why), and one per mod whose files
   are used under copies of the disc's.
 
 Tested with published mods:
-- Two that change the same param archive (11 and 147 values) get all of them, in either order, and the file is the
-  same either way. With a large overhaul on as well, 2 values clash and the higher mod's is used.
+- Two that change the same param archive (11 and 154 values, 7 of them in a param one renamed) get all of them, in
+  either order, and the file is the same either way, with the disc's 33 params. With a large overhaul on as well, 2
+  values clash and the higher mod's is used.
 - An armour mod and an overhaul both change the item and menu text: 163 and 3,062 texts, no clash.
 - A separate reader checked every value and text of the merged files. The game loads the merged archives and plays as
   usual.
@@ -338,14 +421,16 @@ Tested with published mods:
 |---|---|
 | `DES_MODS=<name>\|<name>` | The mods that are on, in place of the order file's on and off (the order stays the file's). The Mods cards can't change them then, and the summary says so. |
 | `DES_MODS_DIR=<folder>` | Another mods folder (a test's), with its own order file. |
+| `DES_MODS_PROFILE=<file>` | That mod profile (section 2c), in place of the mods folder's `soulbrandt.me3`. |
 | `PS3_VFS_MODS=<folder>\|<folder>` | The mods' game-file folders, given directly, in that order. Neither `DES_MODS` nor the order file is read, and the Mods window says so. |
 | `PS3_FSLOG=1` | Logs every file the game opens, to see what a mod would need to replace. |
 | `PS3_PATCHES=<file>\|<file>` | Patch files (section 4c), given directly, the one that wins last. The mods' patch files aren't read then, and the session stays offline as with a gameplay mod. |
-| `DES_MODS_MERGE=0` | Shared files aren't merged (section 4d): the higher mod gives the whole file. |
+| `DES_MODS_MERGE=0` | Shared files aren't merged (section 4d): the higher mod gives the whole file, and the Mods window shows them as any other shared file (no "(merged)"; the lower mod's card says it's covered). |
 | `DES_MODS_MERGE_DIR=<folder>` | The merged files go there (a test's), not in `<data folder>\mod_merged`. |
 | `DES_VRAM_MB=<256-512>` | Video memory of that size, with or without mods (256: a PS3's, to compare). |
 | `DES_SYSMEM_MB=<256-511>` | The game's memory window of that size, with or without mods (256: a PS3's). |
-| `DES_MODS_HEAPS=0` | The game's own heap sizes with mods on (the window, video memory and the file loader's heap still grow). |
+| `DES_MODS_HEAPS=0` | The game's own heap sizes with mods on (the window, video memory and the file loader's heap still grow). The sound engine's limits stay the game's too. |
+| `DES_MODS_SOUND=0` | The sound engine's own limits with mods on (400 cues, 30 bank sets, 400 emitters at once, not twice that). |
 | `DES_CORERES_MB=<12-...>` | The file loader's heap of that size, with or without mods (12: the game's own; the most is what the window has left). |
 | `DES_MEMSTAT=1` | Logs how full the game's heaps get, the video memory heap (LOCAL) and the file loader's (CORERES) among them. |
 | `DES_UI_OPEN=mods` | Opens the Mods window at start (for screenshots, with `DES_UI_KEYS` and `DES_UI_SHOT`). |
@@ -354,16 +439,24 @@ Tested with published mods:
 found, the unusable cases and their reasons (locked files among them), every reason's card text and advice, loose
 files planned and put in place (against a made-up game folder), the order file (read with a byte order mark, CRLF,
 comments, unknown lines and missing folders; written over itself; `DES_MODS` taken over once), shared files and which
-mod covers which (merged param files not counted), `PS3_VFS_MODS` in the order file's order, and patch files (a mod
-of only a patch file, one beside game folders, one beside loose files, `PS3_PATCHES` in the mods' order and given by
-hand). ps3recomp's `runtime/patch/tests/test_ppu_patch.cpp` checks reading and applying them.
+mod covers which (merged param files not counted), `PS3_VFS_MODS` in the order file's order, mod profiles (read,
+ordered by `load_after` and `load_before`, the cases that can't be used, packages elsewhere and missing, and a list
+given for a test winning), and patch files (a mod of only a patch file, one beside game folders, one beside loose
+files, `PS3_PATCHES` in the mods' order and given by hand). ps3recomp's `runtime/patch/tests/test_ppu_patch.cpp`
+checks reading and applying them.
 `port/ui/tests/mods_merge_check.cpp` (CI, Windows and Linux) merges made-up files from made-up mods: param values in
 different places, the same value, rows added, removed and renamed, other entries and other layouts taken whole, an
 EDGE DCX written back as DFLT, rows with the same ID; texts by ID; an equipment piece's parts, and the cases taken
-whole; a copy of the disc's file above another mod's. ps3recomp's `libs/filesystem/tests/test_vfs_path.c` checks the path parts the runtime uses.
+whole; a copy of the disc's file above another mod's, as it is and packed another way; a param renamed, and one
+whose ID is taken; rows only renamed; made-up files that would loop or copy the same bytes over and over. It also
+runs starts in made-up folders: a mod's names in another case than the disc's, a file that couldn't be written and
+one merged without the param layouts (both tried again at the next start), `DES_MODS_MERGE=0`, a file that can't be
+merged, and a repacked copy of the disc's file (what the Mods window's notes come from). ps3recomp's
+`libs/filesystem/tests/test_vfs_path.c` checks the path parts the runtime uses.
 
 ## 7. Known limits
 
-- **Linux:** names are case-sensitive, so a mod's folders and files must be named as the game names them.
+- **Linux:** names are case-sensitive, so a mod's folders and files must be named as the game names them. Merged
+  files (section 4d) are the exception: they are named as the game's own.
 - **Memory** for very large texture mods: more than a PS3's, but not without end (section 4).
 - **Folder listings** are not merged (section 5).
