@@ -6,6 +6,7 @@
 #include "input.hpp"
 #include "mods_merge.hpp"
 #include "prompts.hpp"
+#include "question.hpp"
 #include "report.hpp"
 #include "settings.hpp"
 #include "sound.hpp"
@@ -22,6 +23,28 @@ namespace {
 // The mods on as a Mods screen last left the list (ModsState::waiting), once one has read it. The UI thread's only.
 std::vector<std::string> sListedOn;
 bool sListed = false;
+// The plugins allowed, or no longer, since this session loaded them (by file name), as the screens last read them; and
+// a count of the questions' answers that changed the allowed list (ModsState::consent_changed).
+std::vector<std::string> sPluginsWaiting;
+unsigned sConsentChanges = 0;
+
+bool plugin_waits(const mods::Plugin& p) {
+    return p.there && (p.consent == mods::Consent::Allowed) != p.loaded;
+}
+
+void note_plugins_waiting(const std::vector<mods::Plugin>& plugins) {
+    sPluginsWaiting.clear();
+    for (const mods::Plugin& p : plugins)
+        if (plugin_waits(p)) sPluginsWaiting.push_back(p.name);
+}
+
+// What a plugin can do, said before the player allows it (docs/143 section 8).
+std::string plugin_warning(const mods::Plugin& p) {
+    return p.name + " is a plugin: a program that runs inside the game with the same rights as you. It can read, "
+           "change or delete your files and do anything else a program can. Allow it only if you trust the people "
+           "who made it and you got it from them. Online play is off while it's on (seamless co-op still works). It "
+           "loads the next time the game starts.";
+}
 
 }  // namespace
 
@@ -77,11 +100,23 @@ std::string ModsState::fixed_note() {
 }
 
 bool ModsState::waiting(std::string* on) {
-    if (!sListed || fixed()) return false;
-    std::vector<std::string> used;
-    for (const mods::Mod& m : mods::in_use()) used.push_back(m.name);
-    if (sListedOn == used) return false;
-    if (on) *on = mods::join(sListedOn, "|");
+    bool mods = sListed && !fixed();
+    if (mods) {
+        std::vector<std::string> used;
+        for (const mods::Mod& m : mods::in_use()) used.push_back(m.name);
+        mods = sListedOn != used;
+    }
+    if (!mods && sPluginsWaiting.empty()) return false;
+    if (on) {   // (the F1 menu's key for "Later": the list, and the plugins that wait)
+        *on = mods ? mods::join(sListedOn, "|") : std::string();
+        if (!sPluginsWaiting.empty()) *on += ";plugins=" + mods::join(sPluginsWaiting, "|");
+    }
+    return true;
+}
+
+bool ModsState::consent_changed() {
+    if (mConsentSeen == sConsentChanges) return false;
+    mConsentSeen = sConsentChanges;
     return true;
 }
 
@@ -94,6 +129,9 @@ void ModsState::load() {
     dir = mods::folder(report::data_dir());
     all = settings::pinned("DES_MODS") ? mods::scan(dir, settings::pinned_value("DES_MODS")) : mods::scan(dir);
     for (mods::Mod& m : all) mods::plan(m);  // (loose files: where the game's own files say they go)
+    plugins = mods::plugins(report::data_dir());
+    note_plugins_waiting(plugins);
+    mConsentSeen = sConsentChanges;
     refresh_overlaps();
 }
 
@@ -156,6 +194,18 @@ bool ModsState::pending(std::size_t i) const {
     return !mods::from_environment() && all[i].usable() && all[i].enabled != in_use(all[i].name);
 }
 
+bool ModsState::plugin_pending(std::size_t j) const {
+    return j < plugins.size() && plugin_waits(plugins[j]);
+}
+
+bool ModsState::plugins_restart_needed() const {
+    return std::any_of(plugins.begin(), plugins.end(), [](const mods::Plugin& p) { return plugin_waits(p); });
+}
+
+bool ModsState::restart_shown() const {
+    return (!fixed() && restart_needed()) || plugins_restart_needed();
+}
+
 std::size_t ModsState::move(std::size_t i, int step) {
     if (i >= all.size() || !all[i].usable()) return all.size();
     const std::size_t to = neighbour(i, step);
@@ -187,6 +237,81 @@ std::string ModsState::fix(std::size_t i) {
     });
     lookAgain = true;
     return err;
+}
+
+void ModsState::ask_plugin(std::size_t j) {
+    if (j >= plugins.size()) return;
+    const mods::Plugin p = plugins[j];
+    if (!p.there) {
+        play_sound(kSoundWarning);
+        return;
+    }
+    // (the answers run after the question has gone: they keep copies, not this state)
+    const std::filesystem::path data = report::data_dir();
+    const auto done = [](const std::string& err, const std::string& title, const std::string& content) {
+        play_sound(err.empty() ? kSoundItemEnable : kSoundWarning);
+        push_toast({
+            .type = err.empty() ? "" : "warning",
+            .title = err.empty() ? title : "The plugin list wasn't changed",
+            .content = err.empty() ? content : "It couldn't be saved: " + err + ".",
+            .duration = std::chrono::seconds(6),
+        });
+        sConsentChanges++;
+    };
+    if (p.consent == mods::Consent::Allowed) {
+        play_sound(kSoundWindowOpen);
+        ask({
+            .title = "Stop allowing this plugin?",
+            .body = p.name + (p.loaded ? " is running now. It won't load the next time the game starts."
+                                       : " won't load when the game starts.") +
+                    " You can allow it again here.",
+            .answers = {{"Stop allowing",
+                            [data, p, done] {
+                                done(mods::disallow_plugin(data, p), "Plugin no longer allowed",
+                                     p.name + (p.loaded ? " goes after a restart." : " won't load."));
+                            }},
+                {"Keep it", {}}},
+            .safe = 1,
+        });
+        return;
+    }
+    play_sound(kSoundWarning);
+    ask({
+        .title = p.consent == mods::Consent::Changed ? "This plugin changed. Allow it again?" : "Allow this plugin?",
+        .body = (p.consent == mods::Consent::Changed
+                     ? std::string("It isn't the file you allowed: an update, or something else, changed it since. ")
+                     : std::string()) +
+                plugin_warning(p),
+        .answers = {{"I trust it",   // (the acknowledgement: short, as the look's buttons are)
+                        [data, p, done] {
+                            done(mods::allow_plugin(data, p), "Plugin allowed",
+                                 p.name + " loads the next time the game starts.");
+                        }},
+            {"Don't allow", {}}},
+        .safe = 1,
+        .danger = true,
+    });
+}
+
+std::string ModsState::plugin_line(std::size_t j) const {
+    if (j >= plugins.size()) return "";
+    const mods::Plugin& p = plugins[j];
+    if (!p.there) return "The file isn't there.";
+    if (p.consent == mods::Consent::Allowed)
+        return p.loaded ? "Allowed and running. Online play is off while it's on." : "Allowed. It loads after a restart.";
+    if (p.loaded) return "No longer allowed. It goes after a restart.";
+    if (p.consent == mods::Consent::Changed) return "Changed since you allowed it. Select it to check it again.";
+    return "A program that runs with your rights. Not allowed yet: select it to decide.";
+}
+
+std::string ModsState::plugin_note(std::size_t j) const {
+    if (j >= plugins.size()) return "";
+    const mods::Plugin& p = plugins[j];
+    if (!p.there)   // (the path is in the log: a long one runs out of the summary's box)
+        return "The mod profile lists this file, and it isn't there. Check its path in the profile.";
+    if (p.consent == mods::Consent::Allowed)
+        return "You allowed this file. If it changes, the game asks again. Select it to stop allowing it.";
+    return plugin_warning(p);
 }
 
 std::string ModsState::summary_line() const {
