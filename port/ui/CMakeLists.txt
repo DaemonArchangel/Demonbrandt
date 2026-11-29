@@ -287,6 +287,18 @@ if(MSVC)
   target_compile_options(mods_check PRIVATE /EHsc /W3)
 endif()
 
+# mods_split.cpp on its own (tests/mods_split_check.cpp): made-up mod and disc files split into stand-ins and the
+# store's DDS files (docs/184 stage 3a), and the texture pack's hash against ps3recomp's values. The same on every
+# platform; CI runs it on both (host.yml). Built on demand:
+#   cmake --build <build> --target mods_split_check, then mods_split_check
+add_executable(mods_split_check EXCLUDE_FROM_ALL tests/mods_split_check.cpp src/mods_split.cpp src/mods.cpp
+  src/stb_impl.cpp)
+target_include_directories(mods_split_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${stb_SOURCE_DIR})
+target_compile_definitions(mods_split_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+if(MSVC)
+  target_compile_options(mods_split_check PRIVATE /EHsc /W3)
+endif()
+
 # mods_merge.cpp on its own (tests/mods_merge_check.cpp): made-up param files merged from made-up mods, value by value
 # (docs/184 stage 7), in memory, and starts in made-up folders under the temporary folder: the same on every
 # platform; CI runs it on both (host.yml). Built on demand:

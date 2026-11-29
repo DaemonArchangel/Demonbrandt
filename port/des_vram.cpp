@@ -48,6 +48,7 @@
  */
 #include "ps3emu/ppu_lift.h"   /* ppu_context, vm_read8, vm_write8 */
 #include "des_region.h"         /* DES_AT: the running disc's addresses */
+#include "des_rsx_route.h"      /* rsx_out_renderer, in a build with the renderer's route switch */
 
 #include <cstdint>
 #include <cstdio>
@@ -58,6 +59,8 @@ extern "C" uint32_t vm_rsx_local_size(void);   /* ps3recomp runtime/memory/vm.h 
 extern "C" uint32_t vm_sysmem_size(void);      /* ps3recomp runtime/memory/vm.h: the sys_memory window */
 extern "C" void ps3_setenv(const char* name, const char* value);   /* boot_main.cpp */
 extern "C" void des_ui_mods_early(void);   /* des_ui.h: the mods in use, found now (PS3_VFS_MODS) */
+extern "C" void des_ui_mods_split(void);   /* des_ui.h: stand-ins for mod textures bigger than the disc's */
+extern "C" void des_ui_mods_split_undo(const char* why);   /* des_ui.h: those taken back */
 extern "C" void des_ui_mods_merge(void);   /* des_ui.h: their shared param files merged (mods_merge.cpp) */
 extern "C" unsigned long long des_ui_mods_largest_load(char* which, unsigned n);   /* des_ui.h (mods.cpp) */
 extern "C" void des_limit_loader_heap(const char* file, double mb, unsigned heap_mb);   /* des_limits.cpp */
@@ -168,7 +171,9 @@ void set_unless_given(const char* name, unsigned mb, const char* what)
 extern "C" void des_vram_choose(void)
 {
     des_ui_mods_early();   /* (the Mods window's choice: the settings come later, after the guest space is reserved) */
-    des_ui_mods_merge();
+    des_ui_mods_split();   /* (before the game opens a file: its stand-ins go first in PS3_VFS_MODS) */
+    des_ui_mods_merge();   /* (after it: a merged equipment piece goes before its stand-in, so the merge holds; that
+                            *  file keeps its full textures) */
     const char* mods = std::getenv("PS3_VFS_MODS");
     const bool modded = mods && *mods;
     s_modded = modded;
@@ -279,6 +284,25 @@ extern "C" void des_heap_size(ppu_context* ctx, uint32_t addr)
     const int reg = k == 0 ? 3 : 5;
     if (uint32_t(ctx->gpr[reg]) != kHeaps[h].game) return;   /* (not the size it expects: left alone) */
     ctx->gpr[reg] = kHeaps[h].mods;
+}
+
+/* Mod textures' stand-ins (des_ui_mods_split, from des_vram_choose) need a renderer that draws a texture pack, so
+ * that it draws the full textures in their place: the new path's (d3d12, vulkan, null). The legacy renderer has none
+ * (RSX_BACKEND=legacy, or D3D12 off Windows, on vkd3d), nor has a build without the route switch: there the game
+ * loads the mods' textures whole, as before. The route is known once the settings are applied: from
+ * ps3_title_options_init, after des_ui_early_init and before the game opens a file (the runtime reads PS3_VFS_MODS at
+ * each open). The file loader's heap is sized for the mods' own files (coreres_for_mods), so they fit either way. A
+ * new path that fails to start falls back to the legacy renderer later, with the stand-ins: the mod's own smaller
+ * levels. */
+extern "C" void des_mods_textures_route(void)
+{
+    if (!s_modded) return;
+#if defined(PS3RECOMP_RSX_HAL)
+    if (std::strcmp(rsx_out_renderer(), "legacy") != 0) return;
+    des_ui_mods_split_undo("the legacy renderer has no texture pack");
+#else
+    des_ui_mods_split_undo("this build's renderer has no texture pack");
+#endif
 }
 
 /* The sound engine's limits with mods on (see the top): from ps3_title_options_init, once the program is in guest
