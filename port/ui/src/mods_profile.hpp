@@ -1,7 +1,7 @@
 #pragma once
 // Written for Demon's Souls. A mod profile in me3's format (docs/143 section 2c, docs/184 stage 8): the TOML file
 // that me3, the mod loader of the later PC games of this series, launches with, and that mod managers write. For
-// Soulbrandt, the mods folder's soulbrandt.me3 (or DES_MODS_PROFILE) says which mods are on and in which order, in
+// this port, the mods folder's soulbrandt.me3 (or DES_MODS_PROFILE) says which mods are on and in which order, in
 // place of load_order.txt:
 //
 //   profileVersion = "v1"
@@ -17,9 +17,9 @@
 //   path = 'natives/plugin.dll'
 //
 // As in me3: packages load in the file's order, load_after and load_before move them, and where two have the same
-// file, the one that loads later gives it (me3 maps each file to the last package that has it). Soulbrandt's own
+// file, the one that loads later gives it (me3 maps each file to the last package that has it). The port's own
 // order is the other way round (the first mod gives a file), so the packages come out reversed: the last to load
-// first. `enabled = false` turns a package off. Natives are listed but not loaded (Soulbrandt has no plugins yet).
+// first. `enabled = false` turns a package off. Natives are listed but not loaded (the port has no plugins yet).
 // Keys me3 has for its own games (savefile, start_online, debug_properties, ...) are noted and not used.
 //
 // Read with a small TOML reader: comments, bare and quoted keys, basic and literal strings, booleans, integers,
@@ -439,7 +439,7 @@ inline Profile parse(const std::string& text, const std::filesystem::path& base)
         order.push_back(pick);
         for (const std::size_t j : next[pick]) --waits[j];
     }
-    // Soulbrandt's order: the last to load first, since it gives the files the others also have.
+    // The port's order: the last to load first, since it gives the files the others also have.
     for (auto it = order.rbegin(); it != order.rend(); ++it) p.packages.push_back(items[*it].pkg);
 
     if (const Value* nv = root.get("natives"); nv && nv->kind == Value::Array)

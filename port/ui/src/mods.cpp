@@ -763,7 +763,7 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
                                      utf8(pkg.path).c_str());
                 for (const mods_profile::Native& n : p.natives)
                     if (n.enabled)
-                        std::fprintf(stderr, "[mods]   native %s: not loaded (Soulbrandt doesn't load plugins yet)\n",
+                        std::fprintf(stderr, "[mods]   native %s: not loaded (plugins aren't loaded yet)\n",
                                      utf8(n.path).c_str());
                 for (const std::string& note : p.notes)
                     std::fprintf(stderr, "[mods]   not used here: %s\n", note.c_str());

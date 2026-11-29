@@ -565,7 +565,7 @@ path = 'n/plugin.dll'
 path = 'n/off.dll'
 enabled = false
 )", t);
-        // me3's load order: c (before a), a, b (after both); Soulbrandt's is that reversed.
+        // me3's load order: c (before a), a, b (after both); the port's is that reversed.
         const bool order = p.packages.size() == 3 && p.packages[0].id == "b" && p.packages[1].id == "a" &&
                            p.packages[2].id == "c";
         return all({expect(p.problem.empty(), "problem: " + p.problem), expect(order, "order wrong"),
