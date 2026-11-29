@@ -617,7 +617,7 @@ class TestCompile(unittest.TestCase):
             for a in ("/X", "/Zl", "/GS-", "-DPS3_GAME_FREESTANDING"):
                 self.assertIn(a, o["args"], o["name"])
         self.assertIn("{objects}", d["link"])
-        for a in ("/NODEFAULTLIB", "/NOENTRY", "/MANIFEST:NO"):
+        for a in ("/NODEFAULTLIB", "/NOENTRY", "/MANIFEST:NO", "/OPT:NOICF"):   # (no folding: native plugins)
             self.assertIn(a, d["link"])
         self.assertFalse([a for a in d["link"] if re.fullmatch(r"(?i)[a-z0-9_]+\.lib", a)], "an SDK library by name")
         self.assertTrue(d["libs"])

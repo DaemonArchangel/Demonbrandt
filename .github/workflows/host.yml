@@ -566,6 +566,13 @@ jobs:
           [ -f ps3recomp/third_party/smaa/LICENSE.txt ] || { echo "::error::no licence file for SMAA"; exit 1; }
           mkdir -p dist/host/licenses/smaa
           cp ps3recomp/third_party/smaa/LICENSE.txt dist/host/licenses/smaa/
+          # Dobby (native plugins' hooks, port/plugin/dobby.cmake) is compiled into the host, under Apache-2.0, with
+          # TinySTL (BSD-2-Clause) in it: the licence and the notices go along.
+          dobby=build/host/_deps/dobby-src
+          [ -f "$dobby/LICENSE" ] || { echo "::error::no licence file for Dobby in $dobby"; exit 1; }
+          mkdir -p dist/host/licenses/dobby
+          cp "$dobby/LICENSE" dist/host/licenses/dobby/
+          cp port/plugin/DOBBY_NOTICES.txt dist/host/licenses/dobby/
           # The portable renderer's libraries are compiled into the runtime too: glslang, SPIRV-Tools and
           # SPIRV-Headers (fetched at their pins, ps3recomp's cmake/gpu_deps.cmake), volk (vendored) and the Vulkan
           # headers; and SDL3 (the pads; ps3recomp's cmake/sdl3_dep.cmake). Each licence goes along, from where the build took the sources: the cached copies when the

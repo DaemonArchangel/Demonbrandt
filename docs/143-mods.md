@@ -191,7 +191,7 @@ in place of `load_order.txt`.
   - me3's other spellings work too: `[[package]]` for `[[packages]]`, `[[native]]` for `[[natives]]`, and `source` for
     a package's `path`.
 - **Read once, at the start.** A profile written or changed while the game runs is used from the next start.
-- **Not used:** natives (plugins) are listed in the log, not loaded: Soulbrandt has no plugins yet. Keys me3 has for its
+- **Natives** are native plugins (section 8): they load when the player has allowed the file. Keys me3 has for its
   own games (`savefile`, `start_online`, `disable_arxan`, `mem_patch`, `debug_properties` and others) are named in the
   log and passed over.
 - **When it isn't used:**
@@ -465,6 +465,7 @@ Tested with published mods:
 | `DES_MODS=<name>\|<name>` | The mods that are on, in place of the order file's on and off (the order stays the file's). The Mods cards can't change them then, and the summary says so. |
 | `DES_MODS_DIR=<folder>` | Another mods folder (a test's), with its own order file. |
 | `DES_MODS_PROFILE=<file>` | That mod profile (section 2c), in place of the mods folder's `soulbrandt.me3`. |
+| `DES_PLUGINS=<file>[\|<file>..]` | These native plugins (section 8), in place of the profile's, without the allowed list (tests). |
 | `PS3_VFS_MODS=<folder>\|<folder>` | The mods' game-file folders, given directly, in that order. Neither `DES_MODS` nor the order file is read, and the Mods window says so. |
 | `PS3_FSLOG=1` | Logs every file the game opens, to see what a mod would need to replace. |
 | `DES_MODS_SPLIT=0` | Mod textures go to the game as they are, full size (section 4e). |
@@ -513,3 +514,39 @@ ps3recomp's `libs/filesystem/tests/test_vfs_path.c` checks the path parts the ru
   files (section 4d) are the exception: they are named as the game's own.
 - **Memory** for very large texture mods: more than a PS3's, but not without end (section 4).
 - **Folder listings** are not merged (section 5).
+
+## 8. Native plugins
+
+A native plugin is a `.dll` (`.so` on Linux) with new code for the game, as PC game mods have: a frame counter, a new
+rule, a fix. A mod profile lists it (`[[natives]]`, section 2c). It runs on the PC with the player's rights, like any
+program, so **it loads only after the player allows that file**.
+
+- **Allowing a plugin:** the first start with it logs its SHA-256 and the line to add to
+  `<data folder>\plugins_allowed.txt` (`<SHA-256> <file name>`, one line a plugin, `#` for comments). A changed file
+  has another sum, so it must be allowed again. For now this file is the only way; a button in the Mods window may
+  come later.
+- **When it loads:** at start, once the game's program is in memory and before any of its code runs. The game calls
+  the plugin's `des_plugin_init` with a table of functions (`port/plugin/des_plugin.h`, the interface for plugin
+  authors, versioned). Through it a plugin:
+  - finds a game function's native code by its PS3 address (`find`);
+  - hooks it, keeping the original callable (`hook`, `unhook`), with Dobby, an inline hook library;
+  - reads and writes the PS3's memory (`guest`) and a hooked function's registers (`gpr`, `fpr`);
+  - gets a call each frame (`on_frame`), and writes log lines (`log`).
+- **Addresses are per disc:** the table says which disc runs (`disc`), and a plugin for one disc does nothing on
+  another.
+- **Sample:** `port/plugin/sample/sample_plugin.c` logs each character sound bank the game loads (CMake target
+  `des_sample_plugin`).
+- **The game's module is linked without identical-code folding** (`/OPT:NOICF` on Windows), so a hook on one
+  function never lands on another with the same code.
+- **Limits:**
+  - a small game function the compiler copied into its callers (inlining) isn't called there, so a hook on it
+    misses those callers;
+  - hook in `des_plugin_init`, not later from another thread;
+  - Windows and Linux on x86-64 only for now (the build turns Dobby off elsewhere, macOS included): there
+    `DES_PLUGINS` is logged and nothing loads.
+- **Dobby's own files for Windows and Linux** don't compile at the pinned commit: they predate the rest of it.
+  `port/plugin/dobby_windows/` and `port/plugin/dobby_linux/` have this project's versions, built in their place
+  (`port/plugin/dobby.cmake`). Its assembly (only for `DobbyInstrument`, which the interface doesn't offer) isn't
+  built on any system: clang-cl doesn't take its syntax, and its CMake would assemble the arm64 files on x86-64 Linux
+  too. Hook, call and unhook are tested on both. Its licence (Apache 2.0) and TinySTL's go in the release's
+  `licenses/dobby`.

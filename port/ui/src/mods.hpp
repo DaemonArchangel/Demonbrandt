@@ -184,6 +184,9 @@ std::filesystem::path profile_file(const std::filesystem::path& modsFolder);
 bool profile_usable(const std::filesystem::path& modsFolder);
 // The profile apply() used at this start; empty when none.
 const std::filesystem::path& profile_in_use();
+// The native plugins the profile in use lists and has on ([[natives]]), in its order; empty with no profile. The
+// plugin loader (des_plugins.cpp) loads those the player allowed.
+std::vector<std::filesystem::path> natives_in_use();
 // The gameplay mods in use, by name, separated by ", ".
 std::string gameplay_names();
 // One line for reports: "none", or "2: Texture Pack (look, 120 files), Rebalance (gameplay, 3 files)".

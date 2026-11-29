@@ -3824,6 +3824,7 @@ extern "C" int des_prework_shaders_part(const char* game, const char* eboot, uns
 extern "C" int des_prework_pso_predict(const char* game, const char* eboot, const char* out, int hdr);
 extern "C" void des_prework_elf(const char* path);
 extern "C" void des_vram_choose(void);   /* des_vram.cpp: more video memory with mods */
+extern "C" void des_plugins_init(void);   /* des_plugins.cpp: native plugins */
 extern "C" void des_mods_sound_init(void);   /* des_vram.cpp: the sound engine's limits with mods */
 extern "C" void des_mods_textures_route(void);   /* des_vram.cpp: mod textures' stand-ins, on this renderer */
 
@@ -3904,6 +3905,7 @@ extern "C" void ps3_title_options_init(void)
     des_memstat_init();    /* DES_MEMSTAT: how full the game's heaps get (off by default) */
     des_mods_sound_init();  /* the sound engine's limits with mods on, before the game reads them */
     des_pantheon_init();  /* the checks on Pantheon records */
+    des_plugins_init();   /* native plugins (DES_PLUGINS), before any of the game's code runs */
     /* DES_SKIP_INTRO and DES_AUTO_CONTINUE are read as they are used, so the
      * settings window changes them live; their hooks are always on. */
     DES_REGISTER_FUNCTION(kLogoUpdate, logo_update_skip);

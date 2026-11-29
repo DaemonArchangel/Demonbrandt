@@ -63,8 +63,19 @@ constexpr int kGameCalls = 0 DES_GAME_CALLS(DES_GAME_CALL_ONE_);
 #undef DES_GAME_CALL_ONE_
 }
 
+static const void* s_func_table;   /* the game module's function table, for des_plugins.cpp */
+static uint64_t s_func_count;
+
+extern "C" const void* des_game_function_table(uint64_t* count)
+{
+    *count = s_func_count;
+    return s_func_table;
+}
+
 extern "C" int ps3_game_title_loaded(const void* func_table, uint64_t count)
 {
+    s_func_table = func_table;
+    s_func_count = count;
     const lift_entry* t = static_cast<const lift_entry*>(func_table);
     /* The disc whose addresses have every call, the US disc's first. A DLL that
      * fits none is reported and treated as the US disc's. */
