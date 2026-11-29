@@ -287,6 +287,17 @@ if(MSVC)
   target_compile_options(mods_check PRIVATE /EHsc /W3)
 endif()
 
+# mods_merge.cpp on its own (tests/mods_merge_check.cpp): made-up param files merged from made-up mods, value by value
+# (docs/184 stage 7), with no files: the same on every platform; CI runs it on both (host.yml). Built on demand:
+#   cmake --build <build> --target mods_merge_check, then mods_merge_check
+add_executable(mods_merge_check EXCLUDE_FROM_ALL tests/mods_merge_check.cpp src/mods_merge.cpp src/mods.cpp
+  src/stb_impl.cpp)
+target_include_directories(mods_merge_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${stb_SOURCE_DIR})
+target_compile_definitions(mods_merge_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+if(MSVC)
+  target_compile_options(mods_merge_check PRIVATE /EHsc /W3)
+endif()
+
 # The button page on its own (tests/button_icons_check.cpp): the font files read, a page decoded and drawn again for
 # each device, from made-up files (no game data). With --ccm and --tpf, the player's own, and --png <folder> writes the
 # pages drawn, to look at (docs/138). Built on demand:
