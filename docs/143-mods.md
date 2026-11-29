@@ -241,8 +241,14 @@ changes of both.
   (`paramdef/paramdef.paramdefbnd.dcx`). The merged file has every value a mod changes, every row a mod adds, and not
   the rows a mod removes. A param a mod laid out differently from the disc's is taken whole. Row names are taken from
   the higher mod that changes them, with no clash: the game doesn't read them, and mods made with other tools often
-  name every row their own way. Rows stay in the disc's order; a row a mod adds goes where its ID sorts, when the
-  disc's rows are sorted (the game may look a row up by halving).
+  name every row their own way. So a row a mod only renames counts as unchanged (a lower mod can still remove it),
+  and a row two mods add with the same values but other names is one row. Rows stay in the disc's order; a row a mod
+  adds goes where its ID sorts, when the disc's rows are sorted (the game may look a row up by halving).
+- **Params in an archive:** each has a name and a number (its ID), and a mod's is found by its name. A param a mod
+  has under another name, with the ID of one of the disc's that the mod lacks, is that param renamed: it is merged as
+  that one, under the disc's name. (One published mod built its NA archive from the disc's other one, so its talk
+  param has the other archive's name.) A file a mod adds with an ID another file in the archive has is left out,
+  with a log line: with two files of one ID, which one the game gets isn't known.
 - **Text:** each text file in the archive is merged by text ID: a name or description from the mod that changes it,
   added or removed as the mods do.
 - **Equipment pieces:** each part (the model, the textures) from the mod that changes it, so one mod's model and
@@ -251,20 +257,27 @@ changes of both.
 - **When two change the same value or text:** the higher mod's is used, as with a whole file. The log names each one:
   `ItemLotParam.param row 320120 lotItemBasePoint06: <higher mod>'s kept, <lower mod>'s left out`, and the lower
   mod's card says some of its changes are replaced by the higher one (from the last start).
-- **A copy of the disc's own file** in a mod changes nothing, so it no longer hides a lower mod's file. One published
-  armour mod carries 30 of the disc's equipment pieces unchanged: above a texture mod it hid that mod's textures for
-  them, and now they show.
-- **Where:** `<data folder>\mod_merged\files`, laid out as the game's folder, read ahead of the mods. A DCX is
-  written as a DFLT DCX, which the game reads. `list.txt` beside it keeps what each file came to, with its files'
-  sizes and times, so only a file that changed is read again: about 2 s the first time for three large mods, 0.13 s
-  after. Turning mods off removes the files.
+- **A copy of the disc's own file** in a mod, as it is or packed another way, changes nothing, so it no longer hides
+  a lower mod's file, and the lower mod's card doesn't count it as replaced. One published armour mod carries 30 of
+  the disc's equipment pieces unchanged: above a texture mod it hid that mod's textures for them, and now they show.
+- **A file that can't be merged** (a mod's copy that can't be unpacked or read, or isn't laid out as the disc's):
+  the higher mod gives the whole file, as before, with a log line, and the lower mods' cards say that file of theirs
+  is replaced. A mod's file is read only as far as its sizes add up, so a broken or made-up one can't stall the start
+  or use up the memory.
+- **Where:** `<data folder>\mod_merged\files`, laid out and named as the game's folder (whatever case the mods use),
+  read ahead of the mods. A DCX is written as a DFLT DCX, which the game reads. `list.txt` beside it keeps what each
+  file came to, with its files' sizes and times, so only a file that changed is read again: about 2 s the first time
+  for three large mods, 0.13 s after. A file that couldn't be read or written (a full disk, a file another program
+  holds open), or that was merged without the disc's param layouts, isn't kept there, so the next start tries it
+  again. Turning mods off removes the files.
 - **Scripts and maps** aren't merged: the higher mod gives the whole file. A Lua script has no safe automatic merge.
 - The log has a line per file merged, one for the files given whole as before (and why), and one per mod whose files
   are used under copies of the disc's.
 
 Tested with published mods:
-- Two that change the same param archive (11 and 147 values) get all of them, in either order, and the file is the
-  same either way. With a large overhaul on as well, 2 values clash and the higher mod's is used.
+- Two that change the same param archive (11 and 154 values, 7 of them in a param one renamed) get all of them, in
+  either order, and the file is the same either way, with the disc's 33 params. With a large overhaul on as well, 2
+  values clash and the higher mod's is used.
 - An armour mod and an overhaul both change the item and menu text: 163 and 3,062 texts, no clash.
 - A separate reader checked every value and text of the merged files. The game loads the merged archives and plays as
   usual.
@@ -304,7 +317,7 @@ Tested with published mods:
 | `DES_MODS_DIR=<folder>` | Another mods folder (a test's), with its own order file. |
 | `PS3_VFS_MODS=<folder>\|<folder>` | The mods' game-file folders, given directly, in that order. Neither `DES_MODS` nor the order file is read, and the Mods window says so. |
 | `PS3_FSLOG=1` | Logs every file the game opens, to see what a mod would need to replace. |
-| `DES_MODS_MERGE=0` | Shared files aren't merged (section 4d): the higher mod gives the whole file. |
+| `DES_MODS_MERGE=0` | Shared files aren't merged (section 4d): the higher mod gives the whole file, and the Mods window shows them as any other shared file (no "(merged)"; the lower mod's card says it's covered). |
 | `DES_MODS_MERGE_DIR=<folder>` | The merged files go there (a test's), not in `<data folder>\mod_merged`. |
 | `DES_VRAM_MB=<256-512>` | Video memory of that size, with or without mods (256: a PS3's, to compare). |
 | `DES_SYSMEM_MB=<256-511>` | The game's memory window of that size, with or without mods (256: a PS3's). |
@@ -321,10 +334,16 @@ mod covers which (merged param files not counted), and `PS3_VFS_MODS` in the ord
 `port/ui/tests/mods_merge_check.cpp` (CI, Windows and Linux) merges made-up files from made-up mods: param values in
 different places, the same value, rows added, removed and renamed, other entries and other layouts taken whole, an
 EDGE DCX written back as DFLT, rows with the same ID; texts by ID; an equipment piece's parts, and the cases taken
-whole; a copy of the disc's file above another mod's. ps3recomp's `libs/filesystem/tests/test_vfs_path.c` checks the path parts the runtime uses.
+whole; a copy of the disc's file above another mod's, as it is and packed another way; a param renamed, and one
+whose ID is taken; rows only renamed; made-up files that would loop or copy the same bytes over and over. It also
+runs starts in made-up folders: a mod's names in another case than the disc's, a file that couldn't be written and
+one merged without the param layouts (both tried again at the next start), `DES_MODS_MERGE=0`, a file that can't be
+merged, and a repacked copy of the disc's file (what the Mods window's notes come from). ps3recomp's
+`libs/filesystem/tests/test_vfs_path.c` checks the path parts the runtime uses.
 
 ## 7. Known limits
 
-- **Linux:** names are case-sensitive, so a mod's folders and files must be named as the game names them.
+- **Linux:** names are case-sensitive, so a mod's folders and files must be named as the game names them. Merged
+  files (section 4d) are the exception: they are named as the game's own.
 - **Memory** for very large texture mods: more than a PS3's, but not without end (section 4).
 - **Folder listings** are not merged (section 5).
