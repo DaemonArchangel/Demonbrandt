@@ -36,7 +36,8 @@
  *   scripts' WarpNextStage does: w and b are the map name's numbers
  *   (m02_01: 2,1). The point is where the player arrives; by default the
  *   block's Archstone, as the Nexus's warps use (999 for block 0, then 997,
- *   996, 995), and the Nexus's own start (-1) for world 1.
+ *   996, 995), and the Nexus's own start (-1) for world 1. Worlds and
+ *   blocks up to 99, for a mod's new areas (des_areas.cpp).
  * DES_KILLSELF, DES_KILLALL, DES_AREA and DES_GIVE wait for the player to be
  *   in a level (no cutscene) when set at start.
  * DES_FLAGWATCH=a,b,... — a log line with each of these event flags' value
@@ -622,7 +623,7 @@ static void area_tick(ppu_context* ctx)
     if (!*e) return;
     int w = 0, b = 0, point = 0;
     const int n = sscanf(e, "%d,%d,%d", &w, &b, &point);
-    if (n < 2 || w < 1 || w > 8 || b < 0 || b > 3) {
+    if (n < 2 || w < 1 || w > 99 || b < 0 || b > 99) {   /* (a mod's new areas too: des_areas.cpp) */
         fprintf(stderr, "[dev] DES_AREA: \"%s\" is not world,block[,point] (m02_01: 2,1)\n", e);
         return;
     }

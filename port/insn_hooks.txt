@@ -397,3 +397,11 @@
 0x00031874=des_heap_size   # TEMP lis r3: the block it takes from the game's memory window
 0x000318BC=des_heap_size   # TEMP lis r5: its arena's size
 0x00031928=des_heap_size   # TEMP lis r5: the range the memory manager records
+
+# des_area_hook (port/des_areas.cpp): a new world from a mod (9 to 99) gets the three per-world files the game loads
+# only for the disc's worlds, when the mod has them (docs/184 stage 6d). Each lets its test pass only then.
+0x00145E78=des_area_hook   # cmplwi r0,8 in func_00145DF0: the collision archive (hkxfilebnd) only for worlds up to 8
+0x00145E8C=des_area_hook   # and r9,r0,r9 in func_00145DF0: and only for the worlds in the mask 0x17E
+0x0034E588=des_area_hook   # cmplwi r11,5 in func_0034E338: the NPC talk scripts only for worlds 1 to 6
+0x005157F8=des_area_hook   # cmplwi r31,8 in func_00515728: the effects bank only for worlds up to 8
+0x00515810=des_area_hook   # and r9,r0,r9 in func_00515728: and only for the worlds in the mask 0x17E
