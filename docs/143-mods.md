@@ -440,6 +440,9 @@ starts in made-up folders: a mod's names in another case than the disc's, a file
 merged without the param layouts (both tried again at the next start), `DES_MODS_MERGE=0`, a file that can't be
 merged, and a repacked copy of the disc's file (what the Mods window's notes come from).
 `port/ui/tests/mods_split_check.cpp` (CI, Windows and Linux) splits made-up files: the texture pack's hash against
+ps3recomp's values, a bigger texture cut to the disc's size with its own smaller levels, the textures left as they
+are (the disc's size, cube maps, not DXT, not on the disc), the store's DDS, an archive's entries at 16-byte
+boundaries, a store file written again, and a file that can't be read.
 ps3recomp's `libs/filesystem/tests/test_vfs_path.c` checks the path parts the runtime uses.
 
 ## 7. Known limits
