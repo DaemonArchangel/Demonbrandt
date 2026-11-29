@@ -202,6 +202,7 @@ add_executable(des_boot
     "${CMAKE_CURRENT_SOURCE_DIR}/des_memstat.cpp"           # DES_MEMSTAT: how full the game's heaps get
     "${CMAKE_CURRENT_SOURCE_DIR}/des_vram.cpp"              # more memory for mods (docs/143)
     "${CMAKE_CURRENT_SOURCE_DIR}/des_limits.cpp"            # the game's fixed limits, named when reached
+    "${CMAKE_CURRENT_SOURCE_DIR}/des_sound_banks.cpp"       # character sound banks past the game's 16, with mods
     "${CMAKE_CURRENT_SOURCE_DIR}/des_pantheon.cpp"         # the checks on Pantheon records from other players
     "${CMAKE_CURRENT_SOURCE_DIR}/des_prework.cpp"           # startup work: the shader cache, behind a progress bar
     "${CMAKE_CURRENT_SOURCE_DIR}/des_pso_predict.cpp"       # the pipelines the game can ask for, from its files
@@ -277,6 +278,7 @@ else()
             "${CMAKE_CURRENT_SOURCE_DIR}/des_luaheap.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_vram.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_limits.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/des_sound_banks.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_pantheon.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_dev.cpp"
             APPEND PROPERTY COMPILE_DEFINITIONS DS_SHADOW_STACK=1)
@@ -935,6 +937,7 @@ if(_des_hal)
         "${CMAKE_CURRENT_SOURCE_DIR}/des_options.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/des_prework.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/des_pso_predict.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/des_vram.cpp"
         APPEND PROPERTY COMPILE_DEFINITIONS PS3RECOMP_RSX_HAL=1)
     if(TARGET des_ui)
         # The UI's files, which also need rsx_out.h's folder (des_boot's sources have it).

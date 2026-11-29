@@ -396,6 +396,14 @@ jobs:
           cmake --build build/host --target mods_check
           build/host/ui/mods_check.exe
 
+      # mods_split.cpp on its own (port/ui/tests/mods_split_check.cpp): mod textures bigger than the disc's split into
+      # stand-ins and the renderer's store, in made-up files (docs/184 stage 3a). Linux runs it below.
+      - name: Mod textures
+        shell: bash
+        run: |
+          cmake --build build/host --target mods_split_check
+          build/host/ui/mods_split_check.exe
+
       # mods_merge.cpp on its own (port/ui/tests/mods_merge_check.cpp): made-up param files merged from made-up mods,
       # value by value (docs/143 section 4d). Linux runs it below.
       - name: Mods' param files merged
@@ -996,6 +1004,12 @@ jobs:
         run: |
           cmake --build build/host --target mods_check
           build/host/ui/mods_check
+
+      # Mod textures, as on Windows above.
+      - name: Mod textures
+        run: |
+          cmake --build build/host --target mods_split_check
+          build/host/ui/mods_split_check
 
       # Mods' param files merged, as on Windows above.
       - name: Mods' param files merged
