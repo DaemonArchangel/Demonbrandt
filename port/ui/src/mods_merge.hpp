@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ui::mods_merge {
@@ -43,6 +44,10 @@ struct Result {
     Bytes out;                      // the merged file, packed as a DFLT DCX when the disc's is a DCX
     std::vector<std::size_t> used;  // per mod: how many of its changes the merged file has
     std::vector<Clash> clashes;
+    std::vector<bool> copies;       // per mod: its file is the disc's, as it is or once unpacked (it changes nothing;
+                                    // with an error, those found before it)
+    std::vector<std::pair<std::size_t, std::string>> leftOut;   // entries a mod adds to a param archive that the
+                                    // merged one leaves out, as their IDs are another entry's: the mod, the entry
     std::string error;              // why nothing was merged ("" when out is the merged file)
     std::size_t whole = std::size_t(-1);   // not merged but this mod's file taken whole (out is it): the others'
     std::string why;                       // are the disc's, or merging it isn't safe (why says which)
@@ -50,7 +55,8 @@ struct Result {
 // One file: the disc's and each mod's (in the mods' order, the first highest), as they are on disk (DCX or not). A
 // param archive or param is merged by value; any other archive (text, equipment) by entry and text by ID, as far as
 // that is safe: when a mod adds or removes entries, or two change the same entry that isn't text, the first mod that
-// changes the file gives it whole. A mod whose file is the disc's doesn't count.
+// changes the file gives it whole. A mod whose file is the disc's doesn't count. In a param archive, entries are
+// found by name, and a mod's entry under another name with the ID of one of the disc's it lacks is that one, renamed.
 bool merge(const Bytes& disc, const std::vector<Bytes>& mods, const Layouts& layouts, Result& r);
 
 // The pairs of mods whose values clashed at the last start (from folder()\clashes.txt): the mod that lost some,

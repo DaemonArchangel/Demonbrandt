@@ -452,6 +452,7 @@ bool game_opens(const std::string& relIn) {
 }
 
 bool merged_file(const std::string& relIn) {
+    if (const char* v = std::getenv("DES_MODS_MERGE"); v && std::strcmp(v, "0") == 0) return false;   // (none is)
     const std::string rel = lower(relIn);
     const bool params = starts_with(rel, "param/") &&
                         (ends_with(rel, ".parambnd") || ends_with(rel, ".parambnd.dcx") || ends_with(rel, ".param"));
