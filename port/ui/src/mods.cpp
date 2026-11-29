@@ -32,6 +32,9 @@ bool sPluginsGiven = false;   // DES_PLUGINS was set by hand, not by apply()
 std::string sPluginsSet;      // what apply() set DES_PLUGINS to
 std::vector<std::string> sPluginNames;   // the plugins apply() set, by file name
 std::vector<fs::path> sPluginPaths;      // and by path
+// What the plugin loader made of each (des_ui_plugin_result): its DES_PLUGINS path -> "" (loaded) or why not
+std::mutex sPluginResultsMtx;
+std::map<std::string, std::string> sPluginResults;
 fs::path sProfile;   // the mod profile apply used, if any
 fs::path sProfileDir;   // the mods folder it was for
 std::optional<mods_profile::Profile> sProfileData;   // what it said, read once at the start
@@ -1170,7 +1173,13 @@ std::vector<Plugin> plugins(const fs::path& dataDir) {
         if (p.there) p.sum = ui::sha256_file(n);
         if (p.sum.empty()) p.there = false;   // (there, but it can't be read)
         p.consent = p.there ? consent(list, p.sum, p.name) : Consent::NotAllowed;
-        p.loaded = std::any_of(sPluginPaths.begin(), sPluginPaths.end(), [&](const fs::path& l) { return l == n; });
+        const bool handed =
+            std::any_of(sPluginPaths.begin(), sPluginPaths.end(), [&](const fs::path& l) { return l == n; });
+        if (handed) {   // (the loader's word on it, once it has run: before that, as if loaded)
+            std::lock_guard<std::mutex> lk(sPluginResultsMtx);
+            if (const auto r = sPluginResults.find(utf8(n)); r != sPluginResults.end()) p.notLoaded = r->second;
+        }
+        p.loaded = handed && p.notLoaded.empty();
         out.push_back(std::move(p));
     }
     return out;
@@ -1236,6 +1245,13 @@ std::uint64_t largest_load(std::string* which) {
 }
 
 }  // namespace ui::mods
+
+// des_ui.h: from the plugin loader (des_plugins.cpp), for the Mods screens' rows.
+extern "C" void des_ui_plugin_result(const char* path, const char* why) {
+    if (!path) return;
+    std::lock_guard<std::mutex> lk(ui::mods::sPluginResultsMtx);
+    ui::mods::sPluginResults[path] = why ? why : "";
+}
 
 // des_ui.h: for des_vram.cpp, the file loader's heap.
 extern "C" unsigned long long des_ui_mods_largest_load(char* which, unsigned n) {

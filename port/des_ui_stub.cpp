@@ -40,6 +40,8 @@ void des_ui_mods_split(void) {}  // (no UI: a test's mods as they are)
 void des_ui_mods_split_undo(const char*) {}
 void des_ui_mods_sound(void) {}  // (no UI: a test's mods as they are)
 
+void des_ui_plugin_result(const char*, const char*) {}  // (no Mods window to show it on)
+
 unsigned long long des_ui_mods_largest_load(char* which, unsigned n) {
     if (which && n) which[0] = 0;
     return 0;  // (no Mods window: mods only through a test's PS3_VFS_MODS, unmeasured)
