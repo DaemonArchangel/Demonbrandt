@@ -3,20 +3,26 @@
 // game's ATRAC3plus music.
 //
 // At each start, for the mods in use (mods.cpp's in_use; the first mod that has a file gives it): each bank with such
-// files is written again with a stand-in for each one, in <data folder>\mod_sound\files, first in PS3_VFS_MODS. The
-// bank is the first mod's that has it, else the disc's. A stand-in is the entry's own ATRAC3plus header (its fmt
-// chunk: rate and channels) with the new track's length and loop, an "SBst" chunk naming the file, and a data chunk
-// of zero bytes that is never decoded: the runtime's ATRAC decoder (ps3recomp cellAtrac.c) reads the file instead,
-// at the entry's rate. The data chunk is as long as the track's frames, and never under kStreamMin, because the game
-// sets a loop count only on a track bigger than its first read (100 KB), one it streams in as it plays. The bank's
-// index (its entry 0) gets each stand-in's size.
+// files is written again with a stand-in for each one, in <data folder>\mod_sound\files-<process id>, first in
+// PS3_VFS_MODS. The bank is the first mod's that has it, else the game update's, else the disc's. A stand-in is the
+// entry's own ATRAC3plus header (its fmt chunk: rate and channels) with the new track's length and loop, an "SBst"
+// chunk naming the file, and a data chunk of zero bytes that is never decoded: the runtime's ATRAC decoder (ps3recomp
+// cellAtrac.c) reads the file instead, at the entry's rate. The data chunk is as long as the track's frames, and never
+// under kStreamMin, because the game sets a loop count only on a track bigger than its first read (100 KB), one it
+// streams in as it plays. The bank's index (its entry 0) gets each stand-in's size.
 //
-// The loop: sound/<bank>/<entry>.loop, one line, "none" or "<start> <end>" (the file's own samples, the end
+// The loop: sound/<bank>/<entry>.loop (any case), one line, "none" or "<start> <end>" (the file's own samples, the end
 // included). Without one, a track loops whole when the game's did.
 //
-// The length is read from the file's header: WAV, FLAC, Ogg Vorbis, Opus. The runtime reads a WAV itself, and FLAC,
-// Ogg and Opus through FFmpeg's readers (libavformat and libswresample beside the game); without those they are
-// silent.
+// The length is read from the file's header: WAV, FLAC, Ogg Vorbis, Opus. The runtime reads a WAV itself (16-, 24- or
+// 32-bit PCM, or 32-bit float), and FLAC, Ogg and Opus through FFmpeg's readers (libavformat and libswresample beside
+// the game). A file the runtime wouldn't play (another kind of WAV; FLAC, Ogg or Opus without the readers) gets no
+// stand-in: the game's track plays, and the log says why.
+//
+// The folder: each running game writes its own files-<process id>, so two games started from one data folder (a local
+// co-op test) don't write over or remove each other's banks. At each start the folders of games no longer running are
+// removed: only the files this writes (sound/*.mowb, and the .part files it writes them through), never anything else.
+// A folder given with DES_MODS_MUSIC_DIR is used only when it is empty or was made here (it holds mod_sound.txt).
 //
 // DES_MODS_MUSIC=0 gives the game the mods' banks as they are.
 #include "mods_sound.hpp"
@@ -38,7 +44,22 @@
 #include <system_error>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <cerrno>
+#include <csignal>
+#include <unistd.h>
+#endif
+
 extern "C" void ps3_setenv(const char* name, const char* value);   // ps3recomp: the runtime's environment
+extern "C" int ps3_ffmpeg_readers(void);   // ps3recomp ffmpeg_runtime.h: 1 when FLAC, Ogg and Opus files are read
 
 namespace fs = std::filesystem;
 using Bytes = std::vector<std::uint8_t>;
@@ -49,12 +70,16 @@ namespace {
 constexpr std::uint32_t kFrame = 2048;   // ATRAC3plus samples a frame
 constexpr std::uint32_t kDelay = 0x170;  // its decoder's delay (cellAtrac.c)
 constexpr std::uint32_t kStreamMin = 512 * 1024;   // a stand-in's data chunk at least (see the top)
+constexpr const char* kMarker = "mod_sound.txt";   // in the folder: it is this code's (see the top)
 
 std::uint32_t be32(const Bytes& b, std::size_t at) {
     return std::uint32_t(b[at]) << 24 | std::uint32_t(b[at + 1]) << 16 | std::uint32_t(b[at + 2]) << 8 | b[at + 3];
 }
 void put_be32(Bytes& b, std::size_t at, std::uint32_t v) {
     for (int i = 0; i < 4; i++) b[at + i] = std::uint8_t(v >> (24 - 8 * i));
+}
+std::uint32_t le16(const std::uint8_t* p) {
+    return p[0] | std::uint32_t(p[1]) << 8;
 }
 std::uint32_t le32(const std::uint8_t* p) {
     return p[0] | p[1] << 8 | p[2] << 16 | std::uint32_t(p[3]) << 24;
@@ -82,6 +107,32 @@ std::string lower(std::string s) {
         if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
     return s;
 }
+bool ends_with(const std::string& s, const char* tail) {
+    const std::size_t n = std::strlen(tail);
+    return s.size() >= n && s.compare(s.size() - n, n, tail) == 0;
+}
+
+unsigned long this_process() {
+#ifdef _WIN32
+    return GetCurrentProcessId();
+#else
+    return (unsigned long)getpid();
+#endif
+}
+
+// Whether a process of that id is running (another user's counts).
+bool running(unsigned long pid) {
+#ifdef _WIN32
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(pid));
+    if (!h) return GetLastError() == ERROR_ACCESS_DENIED;
+    DWORD code = 0;
+    const bool on = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE;
+    CloseHandle(h);
+    return on;
+#else
+    return pid > 0 && (kill(pid_t(pid), 0) == 0 || errno == EPERM);
+#endif
+}
 
 bool read_file(const fs::path& p, Bytes& out, std::size_t most = std::size_t(1) << 31) {
     std::ifstream f(p, std::ios::binary);
@@ -94,13 +145,19 @@ bool read_file(const fs::path& p, Bytes& out, std::size_t most = std::size_t(1) 
     return n == 0 || bool(f.read(reinterpret_cast<char*>(out.data()), n));
 }
 
+// Through <file>.<process id>.part, then renamed into place.
 bool write_file(const fs::path& p, const Bytes& data) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
-    const fs::path tmp = p.string() + ".part";
+    fs::path tmp = p;
+    tmp += "." + std::to_string(this_process()) + ".part";
     {
         std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f || !f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()))) return false;
+        if (!f || !f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()))) {
+            f.close();
+            fs::remove(tmp, ec);
+            return false;
+        }
     }
     fs::rename(tmp, p, ec);
     if (ec) fs::remove(tmp, ec);
@@ -128,28 +185,67 @@ bool read_ends(const fs::path& p, Ends& e) {
     return bool(f.read(reinterpret_cast<char*>(e.tail.data()), t));
 }
 
-// A sound file's length in samples and its rate, from its header. False for a file this doesn't know.
-bool sound_length(const fs::path& p, std::uint64_t& samples, std::uint32_t& rate, std::string& kind) {
+// A WAV's length in samples and its rate, as the runtime reads it (ps3recomp atrac_host.c wav_open): 16-, 24- or 32-bit
+// PCM or 32-bit float (EXTENSIBLE: its subformat), 1 to 8 channels, 8 to 384 kHz; each chunk from the last one's end
+// (the pad byte after an odd one), none past the file's end but the data, read as far as the file goes. False, with
+// why, for one it doesn't play.
+bool wav_length(const Ends& e, std::uint64_t& samples, std::uint32_t& rate, std::string& why) {
+    const std::uint8_t* h = e.head.data();
+    std::uint32_t bytesPerFrame = 0;
+    for (std::uint64_t o = 12; o + 8 <= e.head.size();) {
+        const std::uint32_t cs = le32(h + o + 4);
+        const std::uint64_t body = o + 8;
+        if (!std::memcmp(h + o, "data", 4)) {
+            if (!bytesPerFrame) {
+                why = "a WAV with its data before its fmt chunk";
+                return false;
+            }
+            samples = std::min<std::uint64_t>(cs, e.size - body) / bytesPerFrame;
+            if (!samples) why = "a WAV with no samples";
+            return samples != 0;
+        }
+        if (body + cs > e.size) {
+            why = "a WAV with a chunk that goes past its end";
+            return false;
+        }
+        if (!std::memcmp(h + o, "fmt ", 4)) {
+            if (cs < 16 || body + 16 > e.head.size()) {
+                why = "a WAV whose fmt chunk can't be read";
+                return false;
+            }
+            const std::uint8_t* f = h + body;
+            std::uint32_t tag = le16(f);
+            if (tag == 0xFFFE && cs >= 40 && body + 26 <= e.head.size()) tag = le16(f + 24);
+            const std::uint32_t channels = le16(f + 2), bits = le16(f + 14);
+            rate = le32(f + 4);
+            if (!((tag == 1 && (bits == 16 || bits == 24 || bits == 32)) || (tag == 3 && bits == 32))) {
+                why = "a WAV of a kind the game can't play (format " + std::to_string(tag) + ", " +
+                      std::to_string(bits) + "-bit; it plays 16-, 24- or 32-bit PCM and 32-bit float)";
+                return false;
+            }
+            if (channels < 1 || channels > 8 || rate < 8000 || rate > 384000) {
+                why = "a WAV of " + std::to_string(channels) + " channels at " + std::to_string(rate) +
+                      " Hz (the game plays 1 to 8 channels, at 8 to 384 kHz)";
+                return false;
+            }
+            bytesPerFrame = channels * bits / 8;
+        }
+        o = body + cs + (cs & 1);
+    }
+    why = "a WAV whose data doesn't start in its first 64 KB";
+    return false;
+}
+
+// A sound file's length in samples and its rate, from its header. False for a file this doesn't know, or one the
+// runtime doesn't play (why says which, when it's known).
+bool sound_length(const fs::path& p, std::uint64_t& samples, std::uint32_t& rate, std::string& kind,
+                  std::string& why) {
     Ends e;
     if (!read_ends(p, e) || e.head.size() < 12) return false;
     const std::uint8_t* h = e.head.data();
     if (!std::memcmp(h, "RIFF", 4) && !std::memcmp(h + 8, "WAVE", 4)) {
         kind = "WAV";
-        std::uint32_t align = 0;
-        for (std::size_t o = 12; o + 8 <= e.head.size();) {
-            const std::uint32_t cs = le32(h + o + 4);
-            if (!std::memcmp(h + o, "fmt ", 4) && o + 24 <= e.head.size()) {
-                rate = le32(h + o + 12);
-                align = h[o + 20] | h[o + 21] << 8;
-            } else if (!std::memcmp(h + o, "data", 4)) {
-                if (!align || !rate) return false;
-                const std::uint64_t data = std::min<std::uint64_t>(cs, e.size - (o + 8));
-                samples = data / align;
-                return true;
-            }
-            o += 8 + cs + (cs & 1);
-        }
-        return false;
+        return wav_length(e, samples, rate, why);
     }
     if (!std::memcmp(h, "fLaC", 4) && e.head.size() >= 42 && (h[4] & 0x7F) == 0) {   // STREAMINFO first
         kind = "FLAC";
@@ -192,6 +288,7 @@ bool sound_length(const fs::path& p, std::uint64_t& samples, std::uint32_t& rate
 
 struct Bank {
     Bytes head;                      // its header, up to its first file (the entries are written again)
+    std::size_t first = 0;           // where its first file was (the header and its padding before it)
     std::vector<std::uint32_t> flags;
     std::vector<Bytes> files;
 };
@@ -209,15 +306,18 @@ bool bank_read(const Bytes& b, Bank& out) {
         if (off + size > b.size()) return false;
         out.flags.push_back(be32(b, e));
         out.files.emplace_back(b.begin() + off, b.begin() + off + size);
+        if (i == 0) out.first = off;
     }
     return true;
 }
 
+// Every file at a 16-byte boundary, the first (the index) too, as on the disc: the header is padded with zeros to it
+// (to where the bank had its first file, when that is further). Nothing after the last file, as on the disc.
 Bytes bank_write(const Bank& k) {
     const std::uint32_t n = std::uint32_t(k.files.size());
-    const std::size_t hend = k.head.size();
+    const std::size_t first = std::max((k.head.size() + 0xF) & ~std::size_t(0xF), (k.first + 0xF) & ~std::size_t(0xF));
     Bytes out(k.head.begin(), k.head.end());
-    std::size_t at = hend;
+    std::size_t at = first;
     for (std::uint32_t i = 0; i < n; i++) {
         const std::size_t e = 0x20 + std::size_t(i) * 12;
         put_be32(out, e, k.flags[i]);
@@ -226,9 +326,10 @@ Bytes bank_write(const Bank& k) {
         at += k.files[i].size();
         at = (at + 0xF) & ~std::size_t(0xF);
     }
+    out.resize(first, 0);
     for (std::uint32_t i = 0; i < n; i++) {
+        if (i) out.resize((out.size() + 0xF) & ~std::size_t(0xF), 0);
         out.insert(out.end(), k.files[i].begin(), k.files[i].end());
-        out.resize((out.size() + 0xF) & ~std::size_t(0xF), 0);
     }
     return out;
 }
@@ -310,6 +411,19 @@ Bytes standin(const Bytes& entry, std::uint64_t samples, const Loop& loop, const
     return out;
 }
 
+// A track's .loop file beside it, in any case (1.loop, 1.LOOP): this reads it, so Linux's case doesn't matter.
+fs::path loop_file(const fs::path& track) {
+    fs::path p = track;
+    p.replace_extension(".loop");
+    std::error_code ec;
+    if (fs::is_regular_file(p, ec)) return p;
+    const std::string want = lower(utf8(p.filename()));
+    for (auto it = fs::directory_iterator(track.parent_path(), ec); !ec && it != fs::directory_iterator();
+         it.increment(ec))
+        if (lower(utf8(it->path().filename())) == want && it->is_regular_file(ec)) return it->path();
+    return p;
+}
+
 // sound/<bank>/<entry>.loop: "none", or "<start> <end>" in the file's samples. False when there is none (or it can't
 // be read: logged).
 bool read_loop(const fs::path& p, Loop& loop, std::uint32_t srcRate, std::uint32_t rate, std::uint64_t length) {
@@ -344,14 +458,69 @@ fs::path disc_usrdir() {
     return {};
 }
 
-void prune(const fs::path& dir, const std::set<std::string>& keep) {
+// Whether the folder is this code's (it holds kMarker), making it so when it is new or empty, or is the data folder's
+// own (DES_MODS_MUSIC_DIR not given). A given folder that holds anything else is not used: nothing is written there
+// or removed from it.
+bool own_folder(const fs::path& dir, bool given, bool make) {
     std::error_code ec;
-    if (!fs::is_directory(dir, ec)) return;
+    if (fs::is_regular_file(dir / kMarker, ec)) return true;
+    const bool fresh = !fs::exists(dir, ec) || (fs::is_directory(dir, ec) && fs::is_empty(dir, ec));
+    if (given && !fresh) {
+        if (make)
+            std::fprintf(stderr, "[mods] music: %s (DES_MODS_MUSIC_DIR) has other files in it, so it isn't used: the "
+                         "game's tracks play. Give an empty folder.\n", utf8(dir).c_str());
+        return false;
+    }
+    if (!make) return false;
+    fs::create_directories(dir, ec);
+    std::ofstream f(dir / kMarker, std::ios::binary | std::ios::trunc);
+    f << "The game's music banks with mods' tracks in place, written again at each start (docs/143 section 4a).\n"
+         "Each running game has its own files-<process id>; a folder of a game no longer running is removed.\n";
+    return bool(f);
+}
+
+// A game's folder (files-<process id>, or "files" from before they had one): its process id, 0 for "files". False for
+// any other name.
+bool game_folder(const std::string& name, unsigned long& pid) {
+    pid = 0;
+    if (name == "files") return true;
+    if (name.size() < 7 || name.size() > 6 + 10 || name.compare(0, 6, "files-") ||
+        name.find_first_not_of("0123456789", 6) != std::string::npos)
+        return false;
+    pid = std::strtoul(name.c_str() + 6, nullptr, 10);
+    return pid != 0;
+}
+
+// The files this code wrote in a game's folder: sound/*.mowb that `keep` doesn't name, and every sound/*.part; then
+// the sound folder and the game's folder when they are left empty. Nothing else is touched.
+void clear(const fs::path& game, const std::set<std::string>& keep) {
+    std::error_code ec;
+    const fs::path sound = game / "sound";
     std::vector<fs::path> gone;
-    for (auto it = fs::recursive_directory_iterator(dir, ec); !ec && it != fs::recursive_directory_iterator();
-         it.increment(ec))
-        if (it->is_regular_file(ec) && !keep.count(utf8(fs::relative(it->path(), dir, ec)))) gone.push_back(it->path());
+    for (auto it = fs::directory_iterator(sound, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        const std::string name = utf8(it->path().filename()), low = lower(name);
+        if (!it->is_regular_file(ec)) continue;
+        const bool bank = ends_with(low, ".mowb") && !keep.count(name);
+        const bool part = ends_with(low, ".part") && low.find(".mowb.") != std::string::npos;
+        if (bank || part) gone.push_back(it->path());
+    }
     for (const fs::path& p : gone) fs::remove(p, ec);
+    if (fs::is_empty(sound, ec)) fs::remove(sound, ec);
+    if (fs::is_empty(game, ec)) fs::remove(game, ec);
+}
+
+// The games' folders in dir: this game's keeps `keep`; another game's is cleared when that game isn't running.
+void prune(const fs::path& dir, const fs::path& mine, const std::set<std::string>& keep) {
+    std::error_code ec;
+    std::vector<std::pair<fs::path, unsigned long>> games;
+    for (auto it = fs::directory_iterator(dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        unsigned long pid = 0;
+        if (it->is_directory(ec) && game_folder(utf8(it->path().filename()), pid)) games.push_back({it->path(), pid});
+    }
+    for (const auto& [game, pid] : games) {
+        if (game == mine) clear(game, keep);
+        else if (pid == 0 || !running(pid)) clear(game, {});
+    }
 }
 
 }  // namespace
@@ -393,16 +562,20 @@ std::size_t make_bank(const fs::path& bankFile, const std::map<unsigned, std::pa
         const std::uint32_t rate = le32(fmt->second.data() + 4);
         std::uint64_t srcSamples = 0;
         std::uint32_t srcRate = 0;
-        std::string kind;
-        if (!sound_length(path, srcSamples, srcRate, kind) || !rate) {
-            lines.push_back(name + ": not a WAV, FLAC, Ogg Vorbis or Opus file this reads");
+        std::string kind, why;
+        if (!sound_length(path, srcSamples, srcRate, kind, why) || !rate || !srcRate) {
+            lines.push_back(name + ": " + (why.empty() ? "not a WAV, FLAC, Ogg Vorbis or Opus file this reads" : why) +
+                            "; the game's track plays");
+            continue;
+        }
+        if (kind != "WAV" && !ps3_ffmpeg_readers()) {
+            lines.push_back(name + ": " + kind + " plays through FFmpeg's readers (libavformat and libswresample "
+                            "beside the game), which aren't there; the game's track plays");
             continue;
         }
         const std::uint64_t length = srcSamples * rate / srcRate;
         Loop loop;
-        fs::path loopFile = path;
-        loopFile.replace_extension(".loop");
-        if (!read_loop(loopFile, loop, srcRate, rate, length)) {
+        if (!read_loop(loop_file(path), loop, srcRate, rate, length)) {
             loop.on = c.count("smpl") != 0;   // (the game's track looped: so does this one, whole)
             loop.start = 0;
             loop.end = length ? length - 1 : 0;
@@ -428,17 +601,24 @@ std::size_t make_bank(const fs::path& bankFile, const std::map<unsigned, std::pa
 }
 
 void run() {
+    const fs::path dir = folder();
+    if (dir.empty()) return;
+    const char* givenDir = std::getenv("DES_MODS_MUSIC_DIR");
+    const bool given = givenDir && *givenDir;
+    const fs::path mine = dir / ("files-" + std::to_string(this_process()));
     const auto& mods = ui::mods::in_use();
-    if (mods.empty()) return;
-    if (const char* v = std::getenv("DES_MODS_MUSIC"); v && std::strcmp(v, "0") == 0) return;
-    const fs::path dir = folder(), usr = disc_usrdir();
-    if (dir.empty() || usr.empty()) return;
-    const fs::path files = dir / "files";
+    const char* off = std::getenv("DES_MODS_MUSIC");
+    std::error_code ec;
+    if (mods.empty() || (off && std::strcmp(off, "0") == 0)) {
+        if (fs::is_directory(dir, ec) && own_folder(dir, given, false)) prune(dir, mine, {});   // (no banks now)
+        return;
+    }
+    const fs::path usr = disc_usrdir();
+    if (usr.empty()) return;
 
     // The tracks by bank ("ds_bgm_m01" -> entry -> (file, its path below USRDIR)), the first mod's
     std::map<std::string, std::map<unsigned, std::pair<fs::path, std::string>>> banks;
     std::set<std::string> seen;
-    std::error_code ec;
     for (const ui::mods::Mod& m : mods) {
         if (m.root.empty()) continue;
         const fs::path sound = m.root / "sound";
@@ -449,16 +629,19 @@ void run() {
             const std::string rel = utf8(fs::relative(it->path(), m.root, ec));
             std::string bank;
             unsigned entry = 0;
-            if (!ui::mods::music_file(rel, &bank, &entry) || lower(rel).ends_with(".loop")) continue;
+            if (!ui::mods::music_file(rel, &bank, &entry) || ends_with(lower(rel), ".loop")) continue;
             if (!seen.insert(bank + "/" + std::to_string(entry)).second) continue;
             banks[bank][entry] = {it->path(), rel};
         }
     }
-    std::set<std::string> keep;
+    const bool ours = own_folder(dir, given, !banks.empty());
+    if (!ours) return;
+    std::set<std::string> keep;   // (bank files' names in mine/sound)
     std::size_t tracks = 0;
     std::vector<std::string> lines;
+    const char* update = std::getenv("PS3_VFS_UPDATE");
     for (const auto& [bank, entries] : banks) {
-        // The bank the game would open: the first mod's, else the disc's
+        // The bank the game would open: the first mod's, else the update's (its USRDIR), else the disc's
         const std::string rel = "sound/" + bank + ".mowb";
         fs::path src;
         for (const ui::mods::Mod& m : mods)
@@ -466,21 +649,23 @@ void run() {
                 src = m.root / from_utf8(rel);
                 break;
             }
+        if (src.empty() && update && *update && fs::is_regular_file(from_utf8(update) / "USRDIR" / from_utf8(rel), ec))
+            src = from_utf8(update) / "USRDIR" / from_utf8(rel);
         if (src.empty()) src = usr / from_utf8(rel);
         if (!fs::is_regular_file(src, ec)) {
             lines.push_back(rel + ": the game has no such bank");
             continue;
         }
-        if (const std::size_t n = make_bank(src, entries, files / from_utf8(rel), lines)) {
+        if (const std::size_t n = make_bank(src, entries, mine / from_utf8(rel), lines)) {
             tracks += n;
-            keep.insert(rel);
+            keep.insert(bank + ".mowb");
         }
     }
-    prune(files, keep);
+    prune(dir, mine, keep);
     for (const std::string& l : lines) std::fprintf(stderr, "[mods] music: %s\n", l.c_str());
     if (!tracks) return;
-    const char* given = std::getenv("PS3_VFS_MODS");
-    const std::string list = utf8(files) + (given && *given ? std::string("|") + given : std::string());
+    const char* given2 = std::getenv("PS3_VFS_MODS");
+    const std::string list = utf8(mine) + (given2 && *given2 ? std::string("|") + given2 : std::string());
     ps3_setenv("PS3_VFS_MODS", list.c_str());
     std::fprintf(stderr, "[mods] music: %zu track%s in place of the game's, in %zu bank%s\n", tracks,
                  tracks == 1 ? "" : "s", keep.size(), keep.size() == 1 ? "" : "s");

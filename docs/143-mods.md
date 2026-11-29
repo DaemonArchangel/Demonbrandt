@@ -232,18 +232,29 @@ there in an open format, with no converting:
 
 - **The file:** `sound/<bank>/<entry>.wav` in the mod's game-file folder, beside where the bank would be. For
   example, `sound/ds_bgm_m01/1.wav` plays in place of the bank `ds_bgm_m01`'s first track.
-- **Formats:** WAV (16-bit, 24-bit or 32-bit float, any rate, mono or stereo), FLAC, Ogg Vorbis and Opus. FLAC, Ogg
-  and Opus play through FFmpeg's readers, `avformat-62.dll` and `swresample-6.dll` beside the game (`libavformat.so.62`
-  and `libswresample.so.6` on Linux); without them they are silent, and the log says so.
-- **The loop:** `sound/<bank>/<entry>.loop`, one line: `none`, or `<start> <end>` in the file's own samples, the end
-  included. Without one, the track loops whole if the game's track looped.
-- **The rate:** the file is resampled to the track's (48 kHz for the game's music).
+- **Formats:** WAV (16-bit, 24-bit or 32-bit PCM, or 32-bit float; 8 to 384 kHz; mono to 8 channels, the first two
+  played), FLAC, Ogg Vorbis and Opus. FLAC, Ogg and Opus play through FFmpeg's readers, `avformat-62.dll` and
+  `swresample-6.dll` beside the game (`libavformat.so.62` and `libswresample.so.6` on Linux).
+- **A file that can't play** (another kind of WAV, such as 8-bit or ADPCM; FLAC, Ogg or Opus without FFmpeg's
+  readers) gets no stand-in: the game's own track plays, and the log says why.
+- **The loop:** `sound/<bank>/<entry>.loop` (any case, also on Linux), one line: `none`, or `<start> <end>` in the
+  file's own samples, the end included. Without one, the track loops whole if the game's track looped.
+- **The rate:** the file is resampled to the track's (48 kHz for the game's music). A file whose sound changes part
+  way (a chained Ogg) is resampled anew for each part.
 
-At each start, every bank with such a file is written again into `<data folder>\mod_sound\files`, first in the mods'
-folders, with a stand-in for each track: the game's own track header with the new length and loop, and the file's
-name. The game plays the stand-in as its own track; the runtime (ps3recomp `cellAtrac.c`, `atrac_host.c`) reads the
-file in its place. A mod that also has the bank itself gets its bank written again, with the same stand-ins. The log
-has a `[mods] music:` line for each track, and one for each file it can't use, with the reason.
+At each start, every bank with such a file is written again, with a stand-in for each track: the game's own track
+header with the new length and loop, and the file's name. The bank is the first mod's that has it, else the game
+update's (the Japanese and Asian discs' 1.04), else the disc's; it keeps the disc's layout (each file at a 16-byte
+boundary). The game plays the stand-in as its own track; the runtime (ps3recomp `cellAtrac.c`, `atrac_host.c`) reads
+the file in its place. The log has a `[mods] music:` line for each track, and one for each file it can't use, with
+the reason.
+
+- **Where:** `<data folder>\mod_sound\files-<process id>`, read ahead of the mods. Each running game has its own
+  folder, so two games started from one data folder (a local co-op test) don't write over each other's banks. At
+  each start the folders of games no longer running are removed, and with mods or their music off, this game's too:
+  only the banks and the `.part` files they are written through, never anything else.
+- **`DES_MODS_MUSIC_DIR`:** a folder of its own. It is used when it is empty or was made by the port before (it holds
+  `mod_sound.txt`); a folder with other files in it isn't used at all, and the game's tracks play.
 
 ## 4b. Movies in an open format
 
@@ -251,10 +262,15 @@ A mod can put a movie in place of one of the game's (`movie/<name>.pam`) with no
 beside where the game's would be, for example `movie/ds_title.webm` for the one behind the title menu.
 
 - **Formats:** WebM with VP9 or VP8 pictures and Opus or Vorbis sound. No H.264, AAC or MP4.
+- **The name on Linux:** the game's movie's name in its case, with `.webm` in lowercase (`movie/ds_title.webm`, not
+  `movie/DS_TITLE.webm` or `movie/ds_title.WEBM`). The Mods window lists a name the game won't find among the files
+  the game never opens.
 - **Size:** any. Each picture is scaled to the game's movie's size (1280x720), so the game's buffers fit; a
   1280x720 file is shown as it is.
-- **Sound:** made 48 kHz stereo; a file with no sound plays silence with its pictures. The frame rate is the
-  file's.
+- **Sound:** made 48 kHz stereo; a file with no sound plays silence with its pictures. The movie ends once its
+  sound has played too.
+- **Timing:** each picture shows when its timestamp says, so a file with a varying frame rate, or no frame rate in
+  its header, keeps in step with its sound. Full-range pictures keep their blacks and whites.
 - **What it needs:** FFmpeg's readers beside the game, as for music in an open format (section 4a). Without them, or
   when the file can't be played, the game's movie plays, and the log says why.
 
@@ -347,7 +363,7 @@ Tested with published mods:
 | `DES_CORERES_MB=<12-...>` | The file loader's heap of that size, with or without mods (12: the game's own; the most is what the window has left). |
 | `DES_MEMSTAT=1` | Logs how full the game's heaps get, the video memory heap (LOCAL) and the file loader's (CORERES) among them. |
 | `DES_MODS_MUSIC=0` | The mods' banks as they are: no stand-ins for their music in an open format (section 4a). |
-| `DES_MODS_MUSIC_DIR=<folder>` | Writes the banks with stand-ins there in place of `<data folder>\mod_sound`. |
+| `DES_MODS_MUSIC_DIR=<folder>` | Writes the banks with stand-ins there in place of `<data folder>\mod_sound`: an empty folder, or one the port made (section 4a). |
 | `DES_UI_OPEN=mods` | Opens the Mods window at start (for screenshots, with `DES_UI_KEYS` and `DES_UI_SHOT`). |
 
 `port/ui/tests/mods_check.cpp` (CI, Windows and Linux) checks the look and gameplay rules, where a mod's files are
@@ -359,8 +375,9 @@ mod covers which (merged param files not counted), and `PS3_VFS_MODS` in the ord
 different places, the same value, rows added, removed and renamed, other entries and other layouts taken whole, an
 EDGE DCX written back as DFLT, rows with the same ID; texts by ID; an equipment piece's parts, and the cases taken
 whole; a copy of the disc's file above another mod's. `port/ui/tests/mods_sound_check.cpp` (CI, Windows
-and Linux) writes a made-up bank again with a stand-in for a made-up WAV and checks its header, loop, length and the
-bank's index. ps3recomp's `libs/filesystem/tests/test_vfs_path.c` checks the path parts the runtime uses.
+and Linux) writes a made-up bank again with a stand-in for a made-up WAV and checks its header, loop, length, the
+bank's index and its layout; the WAVs and FLAC with no stand-in; the folders kept and removed (a given folder with
+other files left alone, a running game's kept); and a movie's name in a case Linux doesn't find. ps3recomp's `libs/filesystem/tests/test_vfs_path.c` checks the path parts the runtime uses.
 
 ## 7. Known limits
 

@@ -309,7 +309,7 @@ void walk(Mod& m) {
             m.problem = "It has more than 200,000 files, far more than the game itself has.";
             return;
         }
-        if (unused_file(low)) {
+        if (unused_file(low) || !movie_found(generic)) {
             if (m.unused.size() < kGameplayShown) m.unused.push_back(generic);
             ++m.unusedFiles;
             continue;
@@ -460,6 +460,23 @@ bool movie_file(const std::string& relIn, std::string* original) {
     if (rel.find('/', 6) != std::string::npos) return false;
     if (original) *original = rel.substr(0, rel.size() - 5) + ".pam";
     return true;
+}
+
+bool movie_found(const std::string& rel) {
+#if defined(_WIN32) || defined(__APPLE__)
+    (void)rel;   // (names in any case)
+    return true;
+#else
+    std::string original;
+    if (!movie_file(rel, &original)) return true;
+    std::lock_guard<std::mutex> lock(sGameLock);
+    const GameFiles& game = game_files();
+    const auto it = game.byName.find(original.substr(original.rfind('/') + 1));
+    if (it == game.byName.end()) return true;   // (the game's files not known, or no such movie: game_opens says)
+    for (const std::string& p : it->second)
+        if (p.substr(0, p.rfind('.')) + ".webm" == rel) return true;
+    return false;
+#endif
 }
 
 bool game_opens(const std::string& relIn) {
