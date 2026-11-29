@@ -29,6 +29,11 @@
  * 64 MB, or the mods' largest file (mods.cpp) plus 8 MB when that is more. It takes what the window has left after
  * the other blocks.
  *
+ * The sound engine's limits. Its settings are text inside the program (US 0x016DB448; the disc's
+ * magicorchestra2.ini is never opened): 400 cues, 30 bank sets and 400 emitters at once. With mods they are doubled,
+ * one digit each in place (des_mods_sound_init), for mods with more and longer sounds. The sound heap (MO) grows with
+ * the other heaps; doubling them measured 0.08 MB more of it (docs/185 8.3).
+ *
  * When: with any mod on (PS3_VFS_MODS, mods.cpp), all of it. Without mods, a PS3's sizes, so the original layout
  * stays everyone else's.
  *
@@ -37,9 +42,11 @@
  *   DES_SYSMEM_MB=<256-511>     the game's memory window of that size, with or without mods (256 keeps a PS3's)
  *   DES_MODS_HEAPS=0            the game's own heap sizes with mods on (the window and CORERES still grow)
  *   DES_CORERES_MB=<12-...>     the file loader's heap of that size, with or without mods (12 keeps the game's)
+ *   DES_MODS_SOUND=0            the sound engine's own limits with mods on
  *   PS3_LOCAL_MB, PS3_SYSMEM_MB the runtime's own knobs; when set, they are kept as they are
  */
-#include "ps3emu/ppu_lift.h"   /* ppu_context */
+#include "ps3emu/ppu_lift.h"   /* ppu_context, vm_read8, vm_write8 */
+#include "des_region.h"         /* DES_AT: the running disc's addresses */
 
 #include <cstdint>
 #include <cstdio>
@@ -50,8 +57,10 @@ extern "C" uint32_t vm_rsx_local_size(void);   /* ps3recomp runtime/memory/vm.h 
 extern "C" uint32_t vm_sysmem_size(void);      /* ps3recomp runtime/memory/vm.h: the sys_memory window */
 extern "C" void ps3_setenv(const char* name, const char* value);   /* boot_main.cpp */
 extern "C" void des_ui_mods_early(void);   /* des_ui.h: the mods in use, found now (PS3_VFS_MODS) */
+extern "C" void des_ui_mods_merge(void);   /* des_ui.h: their shared param files merged (mods_merge.cpp) */
 extern "C" void des_ui_mods_sound(void);   /* des_ui.h: stand-ins for a mod's music in an open format */
 extern "C" unsigned long long des_ui_mods_largest_load(char* which, unsigned n);   /* des_ui.h (mods.cpp) */
+extern "C" void des_limit_loader_heap(const char* file, double mb, unsigned heap_mb);   /* des_limits.cpp */
 
 namespace {
 
@@ -84,6 +93,7 @@ const Heap kHeaps[] = {
     {"TEMP", 0x0100000u, MB(3)},
 };
 
+bool s_modded = false;    /* a mod is on */
 bool s_heaps = false;     /* the heaps at kHeaps' mods sizes */
 uint32_t s_coreres = 0;   /* the file loader's heap in bytes; 0: the game's own */
 
@@ -132,9 +142,11 @@ uint32_t coreres_for_mods()
     else
         std::fprintf(stderr, "[des] the file loader's heap: %u MB, for the mods (DES_CORERES_MB=12 keeps the game's)\n",
                      mb);
-    if (want > most)
+    if (want > most) {
         std::fprintf(stderr, "[des] %s takes %.1f MB to load, more than the file loader's heap can be (%u MB): the "
                      "loading screen may never end\n", which, need / 1048576.0, most);
+        des_limit_loader_heap(which, need / 1048576.0, most);
+    }
     return uint32_t(mb) << 20;
 }
 
@@ -156,9 +168,11 @@ void set_unless_given(const char* name, unsigned mb, const char* what)
 extern "C" void des_vram_choose(void)
 {
     des_ui_mods_early();   /* (the Mods window's choice: the settings come later, after the guest space is reserved) */
+    des_ui_mods_merge();
     des_ui_mods_sound();   /* (before the game opens a file: its banks go first in PS3_VFS_MODS) */
     const char* mods = std::getenv("PS3_VFS_MODS");
     const bool modded = mods && *mods;
+    s_modded = modded;
 
     const char* vram = std::getenv("DES_VRAM_MB");
     if (const unsigned mb = vram && *vram ? mb_knob("DES_VRAM_MB", vram, 256, kModsVramMB) : 0) {
@@ -266,4 +280,38 @@ extern "C" void des_heap_size(ppu_context* ctx, uint32_t addr)
     const int reg = k == 0 ? 3 : 5;
     if (uint32_t(ctx->gpr[reg]) != kHeaps[h].game) return;   /* (not the size it expects: left alone) */
     ctx->gpr[reg] = kHeaps[h].mods;
+}
+
+/* The sound engine's limits with mods on (see the top): from ps3_title_options_init, once the program is in guest
+ * memory and the disc is known, before the game reads the text. Each number gets its first digit doubled in place
+ * ("400" to "800", "30" to "60"), only where the text is what the game ships. */
+extern "C" void des_mods_sound_init(void)
+{
+    if (!s_modded) return;
+    if (const char* v = std::getenv("DES_MODS_SOUND"); v && std::strcmp(v, "0") == 0) {
+        std::fprintf(stderr, "[des] the sound engine's limits: its own (DES_MODS_SOUND=0)\n");
+        return;
+    }
+    struct Num {
+        uint32_t at;        /* the number's first digit, on the running disc */
+        const char* game;   /* the text there on the disc */
+        char mods;          /* its first digit with mods */
+    };
+    const Num kNums[] = {
+        {DES_AT(0x016DB456u), "400\n", '8'},   /* CueMaxNum */
+        {DES_AT(0x016DB46Bu), "30\n", '6'},    /* BankSetMaxNum */
+        {DES_AT(0x016DB491u), "400\n", '8'},   /* EmitterMaxNum */
+    };
+    for (const Num& n : kNums) {
+        const uint32_t a = n.at;
+        for (uint32_t i = 0; n.game[i]; i++)
+            if (vm_read8(a + i) != uint8_t(n.game[i])) {
+                std::fprintf(stderr, "[des] the sound engine's limits: its own (the program's text is not the one "
+                             "expected)\n");
+                return;
+            }
+    }
+    for (const Num& n : kNums) vm_write8(n.at, uint8_t(n.mods));
+    std::fprintf(stderr, "[des] the sound engine's limits, for the mods: 800 cues, 60 bank sets, 800 emitters "
+                 "(DES_MODS_SOUND=0 keeps the game's)\n");
 }

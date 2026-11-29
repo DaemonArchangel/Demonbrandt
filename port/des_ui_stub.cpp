@@ -34,6 +34,7 @@ void des_ui_net_off(const char* why) {
 }
 
 void des_ui_mods_early(void) {}  // (no settings: mods only through a test's PS3_VFS_MODS)
+void des_ui_mods_merge(void) {}
 
 void des_ui_mods_sound(void) {}  // (no UI: a test's mods as they are)
 

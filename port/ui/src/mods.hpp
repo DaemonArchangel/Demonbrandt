@@ -117,6 +117,12 @@ bool gameplay_file(const std::string& rel);
 // game's own files decide.
 bool game_opens(const std::string& rel);
 
+// Whether two mods' copies of a file (below USRDIR, '/', any case) are merged at start (mods_merge.cpp) rather than
+// the first one's used whole: a file the game has (when its files are known: PS3_VFS_ROOT) that is a param file
+// (param/.../*.parambnd, *.parambnd.dcx, *.param), a text archive (msg/.../*.msgbnd, *.msgbnd.dcx) or an equipment
+// piece (parts/*.partsbnd, *.partsbnd.dcx).
+bool merged_file(const std::string& rel);
+
 // A mod's music in an open format (mods_sound.cpp, docs/184 stage 4a): sound/<bank>/<entry>.wav (or .flac, .ogg,
 // .opus), with an optional sound/<bank>/<entry>.loop, plays in place of that entry of sound/<bank>.mowb. True for such
 // a path (below the mod's root, '/', any case), with the bank's name ("ds_bgm_m01") and the entry (1 and up).
@@ -138,11 +144,13 @@ void plan(Mod& mod);
 std::string place(const Mod& mod);
 
 // "file" lines for the files that two or more of these mods have, each with the mods that have it, the first
-// (the one that gives the file) first. At most `max` lines.
+// (the one that gives the file) first, and " (merged)" after a file whose copies are merged (merged_file). At most
+// `max` lines.
 std::vector<std::string> conflicts(const std::vector<Mod>& mods, std::size_t max = 20);
 
 // The same, by mod: each mod some of whose files an earlier mod also has ("covered" by it, since the earlier one
-// gives them), with the earlier mod and how many files. In the mods' order.
+// gives them), with the earlier mod and how many files. In the mods' order. Merged files don't count: the Mods window
+// adds the values that clashed in them at the last start (mods_merge::last_clashes).
 struct Overlap {
     std::string covered, by;
     std::size_t files = 0;
