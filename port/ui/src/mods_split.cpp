@@ -14,8 +14,10 @@
 //     names a texture (ps3recomp rsx_texture_pack.h: <w>x<h>_<class>_<hash of level 0>.dds);
 //   - the file with its stand-ins is written to the derived folder, packed as a DFLT DCX when the mod's was a DCX.
 // The derived folder goes first in PS3_VFS_MODS, so the game opens the stand-ins; RSX_TEXTURE_PACK names the store,
-// so the renderer draws the full textures. With the store off (or a renderer without the pack) the game draws the
-// stand-ins: the mod's own smaller levels.
+// so the renderer draws the full textures. With the store off the game draws the stand-ins: the mod's own smaller
+// levels. The legacy renderer has no texture pack: on that route (known once the settings are applied) undo() takes
+// the derived folder out again, and the game loads the mods' textures whole, as before. Not when RSX_TEXTURE_PACK is
+// set already (another pack): the store would not be drawn.
 //
 // Kept in <data folder>\mod_textures: files\ (laid out as USRDIR is), store\ and list.txt, one line per mod file
 // read, so a later start reads only the files that changed. Files of the folder that no line names any more are
@@ -212,30 +214,35 @@ bool bnd_read(const Bytes& b, Bytes& head, std::vector<BndFile>& files) {
     return true;
 }
 
+// Laid out as the game's archives are (and mods_merge.cpp's): the header's size field is where the names end, and
+// each entry starts at a 16-byte boundary, zeros between.
 Bytes bnd_write(const Bytes& head, const std::vector<BndFile>& files) {
     const std::size_t n = files.size();
     std::size_t names = 0;
     for (const BndFile& f : files) names += f.name.size() + 1;
-    const std::size_t hend = (0x20 + n * 0x18 + names + 0xF) & ~std::size_t(0xF);
+    const std::size_t hend = 0x20 + n * 0x18 + names;
+    auto up = [](std::size_t v) { return (v + 0xF) & ~std::size_t(0xF); };
     Bytes out(head.begin(), head.end());
     add32(out, std::uint32_t(n));
     add32(out, std::uint32_t(hend));
     add32(out, 0);
     add32(out, 0);
-    std::size_t noff = 0x20 + n * 0x18, at = hend;
+    std::size_t noff = 0x20 + n * 0x18, at = up(hend);
     for (const BndFile& f : files) {
         for (std::uint32_t v : {f.flags, std::uint32_t(f.data.size()), std::uint32_t(at), f.id, std::uint32_t(noff),
                                 std::uint32_t(f.data.size())})
             add32(out, v);
         noff += f.name.size() + 1;
-        at += f.data.size();
+        at = up(at + f.data.size());
     }
     for (const BndFile& f : files) {
         out.insert(out.end(), f.name.begin(), f.name.end());
         out.push_back(0);
     }
-    out.resize(hend, 0);
-    for (const BndFile& f : files) out.insert(out.end(), f.data.begin(), f.data.end());
+    for (const BndFile& f : files) {
+        out.resize(up(out.size()), 0);
+        out.insert(out.end(), f.data.begin(), f.data.end());
+    }
     return out;
 }
 
@@ -383,7 +390,15 @@ struct Made {
     std::size_t textures = 0;            // stand-ins made
     std::uint64_t saved = 0;             // bytes the game no longer holds
     std::vector<std::string> store;      // the store's file names written
+    bool failed = false;                 // a store file couldn't be written (the next start tries again)
 };
+
+// The store's files this start writes or keeps, by name, with a hash of each one's bytes (0: kept from an earlier
+// start, not read yet). A name is the stand-in's: two full textures with the same smaller levels get one name, and
+// the renderer finds a texture by its stand-in, so the first one written is drawn for both.
+std::map<std::string, std::uint64_t> sStore;
+
+std::uint64_t file_hash(const fs::path& p);
 
 // The textures of a TPF bigger than the disc's of the same name become stand-ins; the full ones go to the store.
 // True when any did.
@@ -416,8 +431,22 @@ bool split_tpf(Bytes& tpf, const std::map<std::string, std::pair<std::uint32_t, 
         std::snprintf(name, sizeof name, "%ux%u_%02x_%016llx.dds", w, h, rsx_class(x.fmt) & 0x9Fu,
                       static_cast<unsigned long long>(pack_hash(x.data.data() + drop, level0)));
         const fs::path file = store / name;
-        std::error_code ec;
-        if (!fs::is_regular_file(file, ec) && !write_file(file, dds(x, levels, block))) continue;
+        const Bytes image = dds(x, levels, block);
+        const std::uint64_t sum = pack_hash(image.data(), image.size()) | 1u;   // (never 0)
+        auto [have, fresh] = sStore.emplace(name, sum);
+        if (!fresh && have->second == 0) have->second = file_hash(file) | 1u;   // (a kept file, read once)
+        if (fresh) {
+            // Written each time (not only when missing): a mod that changed only its texture's top level keeps the
+            // same name.
+            if (!write_file(file, image)) {
+                sStore.erase(have);
+                made.failed = true;
+                continue;
+            }
+        } else if (have->second != sum) {
+            std::fprintf(stderr, "[mods] textures: %s: two full textures have the same smaller levels; the renderer "
+                         "draws the first one's for both\n", name);
+        }
         made.store.push_back(name);
         made.saved += drop;
         made.textures++;
@@ -457,15 +486,16 @@ bool unpack(const Bytes& raw, Bytes& plain, bool& wasDcx) {
     return undcx(raw, plain);
 }
 
-// A mod's file -> its derived file (out), when any texture in it was split.
-bool split_one(const fs::path& modFile, const fs::path& discFile, const fs::path& store, Bytes& out, Made& made) {
+// A mod's file -> its derived file (out): 1 when any texture in it was split, 0 when none was (or the file isn't one
+// this reads), -1 when a file couldn't be read. made.failed: a store file couldn't be written.
+int split_one(const fs::path& modFile, const fs::path& discFile, const fs::path& store, Bytes& out, Made& made) {
     Bytes raw, plain, draw, dplain;
     bool dcx = false, ddcx = false;
-    if (!read_file(modFile, raw) || !unpack(raw, plain, dcx)) return false;
-    if (!read_file(discFile, draw) || !unpack(draw, dplain, ddcx)) return false;
+    if (!read_file(modFile, raw) || !read_file(discFile, draw)) return -1;
+    if (!unpack(raw, plain, dcx) || !unpack(draw, dplain, ddcx)) return 0;
     std::map<std::string, std::pair<std::uint32_t, std::uint32_t>> disc;
     disc_sizes(dplain, disc);
-    if (disc.empty()) return false;
+    if (disc.empty()) return 0;
     bool changed = false;
     Bytes head;
     std::vector<BndFile> files;
@@ -477,11 +507,19 @@ bool split_one(const fs::path& modFile, const fs::path& discFile, const fs::path
     } else {
         changed = split_tpf(plain, disc, store, made);
     }
-    if (!changed) return false;
-    if (dcx) return dflt(plain, out);
+    if (!changed) return 0;
+    if (dcx) return dflt(plain, out) ? 1 : 0;
     out = std::move(plain);
-    return true;
+    return 1;
 }
+
+std::uint64_t file_hash(const fs::path& p) {
+    Bytes b;
+    return read_file(p, b) ? pack_hash(b.data(), b.size()) : 0;
+}
+
+fs::path sFiles;         // the derived folder this start put in PS3_VFS_MODS, until undo()
+bool sPackSet = false;   // and RSX_TEXTURE_PACK, which run() set
 
 // The files that hold textures: TPFs and the BND3 archives that hold them.
 bool holds_textures(const std::string& relLower) {
@@ -595,7 +633,8 @@ std::uint64_t pack_hash(const std::uint8_t* p, std::size_t bytes) {
 bool split_file(const fs::path& modFile, const fs::path& discFile, const fs::path& store, Bytes& out,
                 std::vector<std::string>& storeNames) {
     Made made;
-    if (!split_one(modFile, discFile, store, out, made)) return false;
+    sStore.clear();
+    if (split_one(modFile, discFile, store, out, made) <= 0 || made.failed) return false;
     storeNames = made.store;
     return true;
 }
@@ -613,14 +652,19 @@ void run() {
         std::fprintf(stderr, "[mods] textures: the mods' own, as they are (DES_MODS_SPLIT=0)\n");
         return;
     }
+    if (const char* pack = std::getenv("RSX_TEXTURE_PACK"); pack && *pack) {
+        std::fprintf(stderr, "[mods] textures: the mods' own, as they are (RSX_TEXTURE_PACK names another pack)\n");
+        return;
+    }
     const fs::path dir = folder(), usr = disc_usrdir();
     if (dir.empty() || usr.empty()) return;
+    sStore.clear();
     const fs::path files = dir / "files", store = dir / "store", listFile = dir / "list.txt";
     const auto started = std::chrono::steady_clock::now();
 
     std::map<std::string, Line> before = read_list(listFile), now;
     std::set<std::string> seen;   // rel paths (lowercase) an earlier mod gives
-    std::size_t read = 0, textures = 0, derivedFiles = 0;
+    std::size_t read = 0, textures = 0, derivedFiles = 0, failed = 0;
     std::uint64_t saved = 0;
     std::error_code ec;
     for (const ui::mods::Mod& m : mods) {
@@ -644,11 +688,17 @@ void run() {
                 if (!fs::is_regular_file(store / s, ec)) reuse = false;
             if (reuse) {
                 l = old->second;
+                for (const std::string& s : l.store) sStore.emplace(s, 0);
             } else {
                 read++;
                 Made made;
                 Bytes out;
-                if (split_one(it->path(), disc, store, out, made) && write_file(files / from_utf8(rel), out)) {
+                const int r = split_one(it->path(), disc, store, out, made);
+                if (r < 0 || made.failed || (r > 0 && !write_file(files / from_utf8(rel), out))) {
+                    failed++;   // (no line: the next start reads it again; this one gives the mod's file whole)
+                    continue;
+                }
+                if (r > 0) {
                     l.derived = rel;
                     l.store = made.store;
                     saved += made.saved;
@@ -672,6 +722,9 @@ void run() {
     write_list(listFile, now);
 
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    if (failed)
+        std::fprintf(stderr, "[mods] textures: %zu file%s couldn't be read or written; the game gets %s whole, and "
+                     "the next start tries again\n", failed, failed == 1 ? "" : "s", failed == 1 ? "it" : "them");
     if (!derivedFiles) {
         if (read) std::fprintf(stderr, "[mods] textures: none bigger than the disc's (%zu files read, %.1f s)\n", read, secs);
         return;
@@ -680,13 +733,27 @@ void run() {
     const char* given = std::getenv("PS3_VFS_MODS");
     const std::string list = utf8(files) + (given && *given ? std::string("|") + given : std::string());
     ps3_setenv("PS3_VFS_MODS", list.c_str());
-    const char* pack = std::getenv("RSX_TEXTURE_PACK");
-    if (!(pack && *pack)) ps3_setenv("RSX_TEXTURE_PACK", utf8(store).c_str());
+    ps3_setenv("RSX_TEXTURE_PACK", utf8(store).c_str());
+    sFiles = files;
+    sPackSet = true;
     std::fprintf(stderr,
                  "[mods] textures: %zu bigger than the disc's, in %zu files: the game holds them at the disc's size, "
-                 "the renderer draws them full size (%zu files read now, %.1f MB less for the game, %.1f s)%s\n",
-                 textures, derivedFiles, read, double(saved) / (1024.0 * 1024.0), secs,
-                 pack && *pack ? "; RSX_TEXTURE_PACK is set, so its pack is drawn and not the mods' full textures" : "");
+                 "the renderer draws them full size (%zu files read now, %.1f MB less for the game, %.1f s)\n",
+                 textures, derivedFiles, read, double(saved) / (1024.0 * 1024.0), secs);
+}
+
+void undo(const char* why) {
+    if (sFiles.empty()) return;
+    const std::string mine = utf8(sFiles);
+    std::string rest;
+    if (const char* list = std::getenv("PS3_VFS_MODS"); list && *list)
+        for (const std::string& part : split_on(list, '|'))
+            if (!part.empty() && part != mine) rest += (rest.empty() ? "" : "|") + part;
+    ps3_setenv("PS3_VFS_MODS", rest.c_str());
+    if (sPackSet) ps3_setenv("RSX_TEXTURE_PACK", "");
+    sFiles.clear();
+    sPackSet = false;
+    std::fprintf(stderr, "[mods] textures: the mods' own, full size (%s)\n", why);
 }
 
 }  // namespace ui::mods_split
@@ -695,4 +762,9 @@ void run() {
 extern "C" void des_ui_mods_split(void) {
     if (const char* v = std::getenv("DES_UI"); v && !std::strcmp(v, "0")) return;
     ui::mods_split::run();
+}
+
+// des_ui.h: for des_vram.cpp, once the renderer's route is known, when it draws no texture pack.
+extern "C" void des_ui_mods_split_undo(const char* why) {
+    ui::mods_split::undo(why ? why : "this renderer has no texture pack");
 }

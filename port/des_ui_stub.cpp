@@ -37,6 +37,7 @@ void des_ui_mods_early(void) {}  // (no settings: mods only through a test's PS3
 void des_ui_mods_merge(void) {}
 
 void des_ui_mods_split(void) {}  // (no UI: a test's mods as they are)
+void des_ui_mods_split_undo(const char*) {}
 
 unsigned long long des_ui_mods_largest_load(char* which, unsigned n) {
     if (which && n) which[0] = 0;

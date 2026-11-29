@@ -935,6 +935,7 @@ if(_des_hal)
         "${CMAKE_CURRENT_SOURCE_DIR}/des_options.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/des_prework.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/des_pso_predict.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/des_vram.cpp"
         APPEND PROPERTY COMPILE_DEFINITIONS PS3RECOMP_RSX_HAL=1)
     if(TARGET des_ui)
         # The UI's files, which also need rsx_out.h's folder (des_boot's sources have it).

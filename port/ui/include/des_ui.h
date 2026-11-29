@@ -59,6 +59,9 @@ unsigned long long des_ui_mods_largest_load(char* which, unsigned n);
  * For des_vram.cpp, after des_ui_mods_early. A build without the UI does
  * nothing. */
 void des_ui_mods_split(void);
+/* What des_ui_mods_split set, taken back: the renderer this start runs has no texture pack (why), so the game
+ * loads the mods' textures whole, as before. Before the game opens a file. */
+void des_ui_mods_split_undo(const char* why);
 
 /* Setup's screens alone (ps3_title_window_only_init), in place of
  * des_ui_early_init: settings.ini, the overlay and setup's start screen, whose

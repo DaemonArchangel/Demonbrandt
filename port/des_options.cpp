@@ -3825,6 +3825,7 @@ extern "C" int des_prework_pso_predict(const char* game, const char* eboot, cons
 extern "C" void des_prework_elf(const char* path);
 extern "C" void des_vram_choose(void);   /* des_vram.cpp: more video memory with mods */
 extern "C" void des_mods_sound_init(void);   /* des_vram.cpp: the sound engine's limits with mods */
+extern "C" void des_mods_textures_route(void);   /* des_vram.cpp: mod textures' stand-ins, on this renderer */
 
 /* main's ELF, as boot_main reads its arguments: the first that is not a
  * --username or --psnr flag (or its value). */
@@ -3885,6 +3886,7 @@ extern "C" void ps3_title_options_init(void)
     des_region_check_title();   /* which disc: the log line, and a warning for a mismatched PARAM.SFO */
     /* First: settings.ini fills in the options not set in the environment. */
     des_ui_early_init();
+    des_mods_textures_route();   /* (the renderer is known now: the mods' textures whole when it has no texture pack) */
     des_region_language();   /* the European disc's language (DES_LANGUAGE), before the game asks */
     des_dbgmenu_boot();      /* DES_DBGMENU, DES_DBGMENU_TITLE: offline and a copy of the saves, before anything
                               * goes online and before the game's first save (docs/180) */

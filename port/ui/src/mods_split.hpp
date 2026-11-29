@@ -13,8 +13,11 @@ namespace ui::mods_split {
 std::filesystem::path folder();
 
 // For the mods in use (mods::in_use): the stand-ins and the store, brought up to date, then PS3_VFS_MODS with the
-// stand-ins' folder first and RSX_TEXTURE_PACK the store (unless it is set). Nothing with DES_MODS_SPLIT=0.
+// stand-ins' folder first and RSX_TEXTURE_PACK the store. Nothing with DES_MODS_SPLIT=0, or when RSX_TEXTURE_PACK is
+// set already (another pack).
 void run();
+// What run() set, taken back (why: the renderer has no texture pack): the game loads the mods' textures whole.
+void undo(const char* why);
 
 // ps3recomp's rsx_texture_pack_hash: the hash in a pack file's name, of a texture's level 0.
 std::uint64_t pack_hash(const std::uint8_t* data, std::size_t bytes);

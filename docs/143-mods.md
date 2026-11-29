@@ -225,6 +225,30 @@ the game's own files in place, or changes the program. That is the server's job:
   A texture mod with every map texture at twice the disc's size loads and draws in every world. A single file that
   needs more than about 204 MB unpacked still can't load; the log names it. Without mods, the game has a PS3's sizes.
 
+## 4a. Textures bigger than the disc's
+
+- **What happens:** at each start, a mod's texture that is bigger than the disc's texture of the same name goes to
+  the game at the disc's size: the mod's own smaller levels, copied. The renderer draws the mod's full texture in its
+  place. So the game's video memory and file loader need only what the disc's textures need. This covers DXT1, DXT3
+  and DXT5 textures (not cube maps) in a `.tpf`, or in an archive of them: equipment pieces, characters, objects,
+  cutscenes and effects.
+- **Where:** `<data folder>\mod_textures`. `files\` holds the game's copies of those files with the smaller textures,
+  `store\` the full textures as DDS files, and `list.txt` notes what was read, so a later start reads only the files
+  that changed. That is a second copy of each texture it covers: a big texture mod takes about twice its own size on
+  the disk. Files no mod in use needs any more are removed at the next start.
+- **Not with:**
+  - the legacy renderer (`RSX_BACKEND=legacy`, or Renderer D3D12 on Linux): it can't draw the full textures, so the
+    game loads the mods' textures whole, as before;
+  - `RSX_TEXTURE_PACK` set to another texture pack;
+  - `DES_MODS_SPLIT=0`.
+- **A start whose renderer fails to start** and falls back to the legacy one draws the smaller textures.
+- The file loader's heap stays sized for the mods' whole files (section 4), so they load on either renderer.
+- An equipment piece that two mods change is merged (section 4d) and keeps its full textures.
+- A file that can't be read or written (a full disk, a file another program holds) goes to the game whole, and the
+  next start tries again.
+- Two full textures with the same smaller levels get one name in the store, as the renderer finds a texture by its
+  smaller levels: the first one is drawn for both, and the log says so.
+
 ## 4d. Mods that change the same file
 
 Many gameplay mods ship the whole param archive (`param/gameparam/gameparamna.parambnd.dcx`) even when they change a
@@ -304,6 +328,8 @@ Tested with published mods:
 | `DES_MODS_DIR=<folder>` | Another mods folder (a test's), with its own order file. |
 | `PS3_VFS_MODS=<folder>\|<folder>` | The mods' game-file folders, given directly, in that order. Neither `DES_MODS` nor the order file is read, and the Mods window says so. |
 | `PS3_FSLOG=1` | Logs every file the game opens, to see what a mod would need to replace. |
+| `DES_MODS_SPLIT=0` | Mod textures go to the game as they are, full size (section 4a). |
+| `DES_MODS_SPLIT_DIR=<folder>` | The smaller textures and the store go there (a test's), not in `<data folder>\mod_textures`. |
 | `DES_MODS_MERGE=0` | Shared files aren't merged (section 4d): the higher mod gives the whole file. |
 | `DES_MODS_MERGE_DIR=<folder>` | The merged files go there (a test's), not in `<data folder>\mod_merged`. |
 | `DES_VRAM_MB=<256-512>` | Video memory of that size, with or without mods (256: a PS3's, to compare). |
@@ -321,7 +347,10 @@ mod covers which (merged param files not counted), and `PS3_VFS_MODS` in the ord
 `port/ui/tests/mods_merge_check.cpp` (CI, Windows and Linux) merges made-up files from made-up mods: param values in
 different places, the same value, rows added, removed and renamed, other entries and other layouts taken whole, an
 EDGE DCX written back as DFLT, rows with the same ID; texts by ID; an equipment piece's parts, and the cases taken
-whole; a copy of the disc's file above another mod's. ps3recomp's `libs/filesystem/tests/test_vfs_path.c` checks the path parts the runtime uses.
+whole; a copy of the disc's file above another mod's. `port/ui/tests/mods_split_check.cpp` (CI, Windows and Linux)
+splits made-up files: the texture pack's hash against ps3recomp's values, a bigger texture cut to the disc's size
+with its own smaller levels, the textures left as they are (the disc's size, cube maps, not DXT, not on the disc), the
+store's DDS, an archive's entries at 16-byte boundaries, a store file written again, and a file that can't be read. ps3recomp's `libs/filesystem/tests/test_vfs_path.c` checks the path parts the runtime uses.
 
 ## 7. Known limits
 
