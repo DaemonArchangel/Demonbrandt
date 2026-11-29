@@ -232,8 +232,9 @@ there in an open format, with no converting:
 
 - **The file:** `sound/<bank>/<entry>.wav` in the mod's game-file folder, beside where the bank would be. For
   example, `sound/ds_bgm_m01/1.wav` plays in place of the bank `ds_bgm_m01`'s first track.
-- **Formats:** WAV (16-bit, 24-bit or 32-bit float, any rate, mono or stereo). FLAC, Ogg Vorbis and Opus are found and
-  measured, but play silence until the runtime gets FFmpeg's readers (a later release).
+- **Formats:** WAV (16-bit, 24-bit or 32-bit float, any rate, mono or stereo), FLAC, Ogg Vorbis and Opus. FLAC, Ogg
+  and Opus play through FFmpeg's readers, `avformat-62.dll` and `swresample-6.dll` beside the game (`libavformat.so.62`
+  and `libswresample.so.6` on Linux); without them they are silent, and the log says so.
 - **The loop:** `sound/<bank>/<entry>.loop`, one line: `none`, or `<start> <end>` in the file's own samples, the end
   included. Without one, the track loops whole if the game's track looped.
 - **The rate:** the file is resampled to the track's (48 kHz for the game's music).

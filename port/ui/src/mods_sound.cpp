@@ -14,8 +14,9 @@
 // The loop: sound/<bank>/<entry>.loop, one line, "none" or "<start> <end>" (the file's own samples, the end
 // included). Without one, a track loops whole when the game's did.
 //
-// The length is read from the file's header: WAV, FLAC, Ogg Vorbis, Opus. The runtime plays WAV; FLAC, Ogg and Opus
-// need its FFmpeg readers (a later ps3recomp), and play silence until then.
+// The length is read from the file's header: WAV, FLAC, Ogg Vorbis, Opus. The runtime reads a WAV itself, and FLAC,
+// Ogg and Opus through FFmpeg's readers (libavformat and libswresample beside the game); without those they are
+// silent.
 //
 // DES_MODS_MUSIC=0 gives the game the mods' banks as they are.
 #include "mods_sound.hpp"
