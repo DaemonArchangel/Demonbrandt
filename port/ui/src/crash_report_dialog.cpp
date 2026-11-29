@@ -2,10 +2,12 @@
 // FFCCEOT-Recomp's report and dialog actions, adapted for Demon's Souls as that file says.
 #include "crash_report_dialog.hpp"
 
+#include "mods_limits.hpp"
 #include "report.hpp"
 
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -47,13 +49,25 @@ std::string top_of_stack(const std::string& txt, int n, const char* heading) {
     return out;
 }
 
+// The last limit a mod reached in the game's log beside the report (crash-<time>.log), as the player was told, or "".
+std::string limit_reached(const std::filesystem::path& txt) {
+    std::filesystem::path log = txt;
+    log.replace_extension(".log");
+    const std::string text = read_text(log);
+    const size_t a = text.rfind(mods_limits::kToldMark);
+    if (a == std::string::npos) return {};
+    const size_t from = a + std::strlen(mods_limits::kToldMark), e = text.find('\n', from);
+    return text.substr(from, e == std::string::npos ? std::string::npos : e - from);
+}
+
 crash_dialog::Content read_report(Dialog& d) {
     const std::string txt = read_text(d.txt);
     d.what = what_happened(txt);
     d.hang = txt.find(kHangMark) != std::string::npos;
     d.lost = txt.find(kLostMark) != std::string::npos;
     const bool running = d.hang || d.lost;
-    return {d.what, running ? top_of_stack(txt, 30, "--- guest threads") : top_of_stack(txt, 14), d.hang, d.lost};
+    return {d.what, running ? top_of_stack(txt, 30, "--- guest threads") : top_of_stack(txt, 14), d.hang, d.lost,
+            limit_reached(d.txt)};
 }
 
 namespace {

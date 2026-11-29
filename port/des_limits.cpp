@@ -10,7 +10,13 @@
  *   (des_sound_banks.cpp adds 30 slots when the sound engine has 60 bank sets);
  * - character sound banks only for IDs 1 to 8999 (the same function's first test);
  * - 512 point lights (func_005E3CA0 and func_005E3E88: the 513th is not made);
- * - a file bigger than the file loader's heap can be (des_vram.cpp: the loading screen may never end).
+ * - a file bigger than the file loader's heap can be (des_vram.cpp: the loading screen may never end);
+ * - a heap all but full when the game reports an error (des_memstat_full: with mods, the heaps are bigger, but a mod
+ *   can still fill one).
+ *
+ * With mods on, the first time each limit is reached the player is told too (des_ui_limit_reached: a toast and a
+ * line on the Mods screens, naming the mod with the largest share of the area, mods_limits.cpp). The lights in use
+ * are counted for the Mods screens' memory meter (des_limits_lights), the most since the area began.
  *
  * The game's own error reports (des_game_error in des_options.cpp, the game's "stop now" call that the port lets go
  * on from) are counted here too, with the last one, for the same report line.
@@ -19,17 +25,23 @@
  * first, does). The lines are on with or without mods. Each limit's line
  * comes the first 4 times and then every 100th, with the count. */
 #include "ps3emu/ppu_lift.h"   /* ppu_context */
+#include "des_meter.h"         /* des_limits_lights */
 
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
 
+extern "C" void des_ui_limit_reached(int kind, const char* limit, const char* what, const char* detail); /* des_ui.h */
+extern "C" bool des_memstat_full(char* out, unsigned n);   /* des_memstat.cpp: the heap all but full now */
+
 namespace {
 
-enum Limit { kChrTypes, kSoundBanks, kSoundBankId, kLights, kLoaderHeap, kLimits };
+/* (des_ui.h numbers them as here: des_ui_limit_reached's kind) */
+enum Limit { kChrTypes, kSoundBanks, kSoundBankId, kLights, kLoaderHeap, kHeapFull, kLimits };
 
 struct LimitInfo {
     const char* name;   /* in the log line and the report */
@@ -41,6 +53,7 @@ const LimitInfo kInfo[kLimits] = {
     {"character sound banks only for IDs 1 to 8999", "the character has no sound effects"},
     {"512 point lights", "the light is not drawn"},
     {"the file loader's heap", "the loading screen may never end"},
+    {"a full heap of the game's memory", "the game may stop, or the loading screen may never end"},
 };
 
 std::atomic<unsigned> s_hits[kLimits];
@@ -48,6 +61,13 @@ std::mutex s_mtx;
 std::string s_last[kLimits];   /* the last one's detail, for the report */
 std::atomic<unsigned> s_errors{0};
 std::string s_last_error;
+std::atomic<unsigned> s_lights{0}, s_lights_most{0};   /* in use now, the most in this area (des_limits_area) */
+
+bool modded()
+{
+    const char* m = std::getenv("PS3_VFS_MODS");
+    return m && *m;
+}
 
 void hit(Limit k, const char* detail)
 {
@@ -56,6 +76,7 @@ void hit(Limit k, const char* detail)
         std::lock_guard<std::mutex> lock(s_mtx);
         s_last[k] = detail;
     }
+    if (n == 1 && modded()) des_ui_limit_reached(int(k), kInfo[k].name, kInfo[k].what, detail);
     if (n > 4 && n % 100) return;
     std::fprintf(stderr, "[limits] full: %s (%s): %s (%u time%s)\n", kInfo[k].name, detail, kInfo[k].what, n,
                  n == 1 ? "" : "s");
@@ -75,8 +96,25 @@ extern "C" void des_limit_loader_heap(const char* file, double mb, unsigned heap
 extern "C" void des_limit_game_error(const char* file, int line, const char* msg)
 {
     ++s_errors;
-    std::lock_guard<std::mutex> lock(s_mtx);
-    s_last_error = std::string(file) + ":" + std::to_string(line) + " " + msg;
+    {
+        std::lock_guard<std::mutex> lock(s_mtx);
+        s_last_error = std::string(file) + ":" + std::to_string(line) + " " + msg;
+    }
+    char heap[32];
+    if (modded() && des_memstat_full(heap, sizeof heap)) hit(kHeapFull, heap);
+}
+
+/* For des_memstat.cpp: a new area began (another world's map files): the lights' most starts again. */
+extern "C" void des_limits_area(void)
+{
+    s_lights_most = s_lights.load();
+}
+
+/* des_meter.h: the lights in use now, and the most in this area. */
+extern "C" void des_limits_lights(unsigned* now, unsigned* area_most)
+{
+    if (now) *now = s_lights.load();
+    if (area_most) *area_most = s_lights_most.load();
 }
 
 /* Instruction hooks (port/insn_hooks.txt), with the US disc's addresses as keys. */
@@ -108,11 +146,21 @@ extern "C" void des_limit_hook(ppu_context* ctx, uint32_t addr)
         hit(kSoundBanks, d);
         break;
     case 0x005E3CCCu:   /* func_005E3CA0, cmpwi r0,511: r0 the lights in use */
-    case 0x005E3EB4u:   /* func_005E3E88, the same */
-        if (int32_t(ctx->gpr[0]) <= 511) return;
-        std::snprintf(d, sizeof d, "%u in use", unsigned(uint32_t(ctx->gpr[0])));
+    case 0x005E3EB4u: { /* func_005E3E88, the same */
+        const unsigned used = unsigned(uint32_t(ctx->gpr[0]));
+        s_lights = used;
+        for (unsigned most = s_lights_most.load(); used > most && !s_lights_most.compare_exchange_weak(most, used);) {}
+        // DES_LIMITS_TEST_LIGHTS=<n> (a test of the player's notice): reached past n lights, though the game goes on
+        // as before
+        static const int at = [] {
+            const char* v = std::getenv("DES_LIMITS_TEST_LIGHTS");
+            return v && *v ? std::atoi(v) : 511;
+        }();
+        if (int32_t(ctx->gpr[0]) <= at) return;
+        std::snprintf(d, sizeof d, "%u in use", used);
         hit(kLights, d);
         break;
+    }
     default:
         return;
     }

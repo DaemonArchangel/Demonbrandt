@@ -58,6 +58,18 @@ unsigned long long des_ui_mods_largest_load(char* which, unsigned n);
  * The Mods screens show it on the plugin's row (mods.cpp). */
 void des_ui_plugin_result(const char* path, const char* why);
 
+/* A limit of the game's reached with mods on, the first time this session (des_limits.cpp): kind as des_limits.cpp
+ * numbers them (0 character types, 1 sound banks, 2 sound bank IDs, 3 point lights, 4 the file loader's heap, whose
+ * detail starts "<mod>: <file>", 5 a full heap, whose detail is its name), the limit and what the game does then in
+ * words, and the detail. A toast and a line on the Mods screens (mods_limits.cpp). */
+void des_ui_limit_reached(int kind, const char* limit, const char* what, const char* detail);
+
+/* From ps3recomp's mods hook (des_memstat.cpp): a new area began (the game opened another world's map files), and
+ * each file a mod serves (its name below USRDIR, its folder's place in PS3_VFS_MODS, the host path), for the mod
+ * with the largest share of the area (mods_limits.cpp). */
+void des_ui_mods_area(int world);
+void des_ui_mods_file_seen(const char* rel, int index, const char* host);
+
 /* Mod textures bigger than the disc's (mods_split.cpp, docs/184 stage 3a): the
  * game gets stand-ins at the disc's size, ahead of the mods in PS3_VFS_MODS,
  * and RSX_TEXTURE_PACK names the store of the full ones the renderer draws.

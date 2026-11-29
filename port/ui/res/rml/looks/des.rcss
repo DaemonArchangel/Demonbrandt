@@ -2078,6 +2078,58 @@ mods-detail {
     letter-spacing: 0.4dp;
 }
 
+/* The memory meter (mods_limits.hpp): the closest limits of this area, each a number, so a tarnish fill */
+mods-meter {
+    display: block;
+    margin: 14dp 0 0;
+    padding: 12dp 0 0;
+    border-top-width: 1dp;
+    border-top-color: #3a3832;
+    font-size: 16dp;
+    line-height: 23dp;
+    letter-spacing: 0.4dp;
+}
+
+meter-head {
+    display: block;
+    margin: 0 0 4dp;
+    color: var(--des-tan-light);
+}
+
+meter-row {
+    display: flex;
+    flex-flow: row;
+    align-items: center;
+    height: 23dp;
+}
+
+meter-name {
+    flex: 0 0 124dp;
+    color: var(--des-tan-muted);
+}
+
+meter-gauge {
+    display: block;
+    position: relative;
+    flex: 1 1 auto;
+    height: 10dp;
+    margin: 0 10dp;
+    border-width: 1dp;
+    border-color: #3a3832;
+    background-color: #030303;
+}
+
+meter-value {
+    flex: 0 0 82dp;
+    text-align: right;
+}
+
+meter-rest {
+    display: block;
+    margin: 4dp 0 0;
+    color: var(--des-tan-muted);
+}
+
 /* Restart now, under the note that asks for it: a button as the two under the box */
 mods-summary mods-button.restart {
     margin: 14dp 0 0;

@@ -37,6 +37,12 @@
  * A block that lives less than a millisecond can be missed, so a peak here can
  * be a little under the true one.
  *
+ * With mods on (PS3_VFS_MODS), the same thread runs quietly, every 5 ms, for the Mods screens' memory meter
+ * (des_memstat_meter): each heap's most use in this area, the area being the world whose map files the game last
+ * opened (map/mapstudio/mWW_..., through ps3recomp's mods hook, ps3_vfs_set_mod_hook). The hook also hands the UI
+ * each file a mod serves (des_ui_mods_file_seen), so a limit reached can name the mod with the largest share of the
+ * area (des_limits.cpp, mods_limits.cpp). A game error with a heap all but full names that heap (des_memstat_full).
+ *
  * DES_MEMSTAT=1        on. Off by default: no thread and nothing read, until the
  *                      first game error, which still gets one table (each heap's
  *                      use at that moment), so a report shows which heap was full
@@ -53,6 +59,8 @@
 #include "ps3emu/ppu_lift.h"
 #include "des_region.h"       /* DES_AT: the running disc's addresses */
 #include "des_game_calls.h"   /* the game's alloc and its heap-of-an-address lookup */
+#include "des_meter.h"        /* DesMeterRow, for the Mods screens' meter */
+#include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -66,6 +74,9 @@ extern "C" void ds_heap_usage(uint64_t* cur, uint64_t* peak);   /* des_heap.cpp 
 #ifndef PS3_GAME_SPLIT   /* DES_SPLIT: the game DLL's (ps3emu/game_split.h) */
 extern "C" PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
 #endif
+
+/* ps3recomp runtime/syscalls/sys_fs.h: the mods overlay's hook */
+extern "C" void ps3_vfs_set_mod_hook(void (*fn)(const char* rel, int mod_index, const char* host_path));
 
 namespace {
 
@@ -89,6 +100,7 @@ struct Heap {
     uint32_t low = 0;      /* the fewest free bytes seen */
     uint32_t now = 0;      /* free bytes at the last sample */
     uint32_t told = 0;     /* the tenths of the size that the log has had */
+    uint32_t area_low = 0; /* the fewest free bytes seen in this area (des_memstat_meter) */
     bool odd = false;      /* an arena that didn't read as one (said once) */
 };
 
@@ -98,6 +110,8 @@ Heap s_heaps[] = {{"MAIN"}, {"HAVOK", true}, {"HGSYS"},  {"CORERES"}, {"FFX"},  
                   {"LOCAL", false, true}};
 std::mutex s_mtx;   /* s_heaps, between the thread and des_memstat_report */
 bool s_on = false;
+bool s_meter = false;   /* the quiet thread for the meter runs (mods on) */
+int s_world = -1;       /* the area: the world whose map files the game last opened (-1: none yet) */
 int s_level = 0;    /* DES_MEMSTAT */
 
 bool guest(uint32_t a) { return a >= 0x00010000u && a < 0xD0000000u && !(a & 3u); }
@@ -140,11 +154,12 @@ void sample(bool quiet = false)
             continue;
         }
         if (!h.size) {
-            h.size = h.low = size;
+            h.size = h.low = h.area_low = size;
             if (!quiet) fprintf(stderr, "[memstat] %s: %.2f MB, %.2f MB free\n", h.name, mb(size), mb(free));
         }
         h.now = free;
         if (free < h.low) h.low = free;
+        if (free < h.area_low) h.area_low = free;
         const uint64_t peak = h.size - h.low;
         const uint32_t tenths = (uint32_t)(peak * 10 / h.size);
         if (tenths > h.told && tenths >= 5 && !quiet) {
@@ -185,21 +200,59 @@ void table(const char* why, bool once = false)
     fprintf(stderr, "[memstat]   the port's guest heap: %.1f MB in use now, %.1f MB at most\n", mb(cur), mb(peak));
 }
 
-void run(int every)
+void run(int every, bool quiet)
 {
     using clock = std::chrono::steady_clock;
     auto next = clock::now() + std::chrono::seconds(every);
     for (;;) {
         {
             std::lock_guard<std::mutex> lk(s_mtx);
-            sample();
+            sample(quiet);
             if (every > 0 && clock::now() >= next) {
                 table("timed");
                 next += std::chrono::seconds(every);
             }
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        std::this_thread::sleep_for(std::chrono::milliseconds(quiet ? 5 : 1));
     }
+}
+
+/* ps3recomp's mods hook (sys_fs.h, ps3_vfs_set_mod_hook): each of the game's files the guest names with mods on.
+ * A world's map files (map/mapstudio/mWW_BB_00_00.msb: the game loads every block's at once) begin a new area for
+ * the meter; each file a mod serves goes to the UI, for the mod with the largest share of the area. */
+extern "C" void des_ui_mods_area(int world);                                        /* des_ui.h (mods_limits.cpp) */
+extern "C" void des_ui_mods_file_seen(const char* rel, int index, const char* host); /* des_ui.h (mods_limits.cpp) */
+extern "C" void des_limits_area(void);                                              /* des_limits.cpp: lights */
+
+int map_world(const char* rel)
+{
+    static const char kMap[] = "map/mapstudio/m";
+    for (size_t i = 0; kMap[i]; i++)
+        if (!rel[i] || std::tolower((unsigned char)rel[i]) != kMap[i]) return -1;
+    const char* d = rel + sizeof kMap - 1;
+    if (!std::isdigit((unsigned char)d[0]) || !std::isdigit((unsigned char)d[1])) return -1;
+    return (d[0] - '0') * 10 + (d[1] - '0');
+}
+
+void vfs_seen(const char* rel, int index, const char* host)
+{
+    if (!rel) return;
+    if (const int w = map_world(rel); w >= 0) {
+        bool fresh = false;
+        {
+            std::lock_guard<std::mutex> lk(s_mtx);
+            if (w != s_world) {
+                s_world = w;
+                fresh = true;
+                for (Heap& h : s_heaps) h.area_low = h.size ? h.now : 0;
+            }
+        }
+        if (fresh) {
+            des_limits_area();
+            des_ui_mods_area(w);
+        }
+    }
+    if (index >= 0) des_ui_mods_file_seen(rel, index, host);
 }
 
 /* DES_HEAP_FILL: what is still to take of each heap (bytes; s_heaps' order), and whether any is. Only the game's
@@ -335,7 +388,7 @@ extern "C" void des_memstat_frame(ppu_context* ctx)
 extern "C" void des_memstat_report(const char* why)
 {
     std::lock_guard<std::mutex> lk(s_mtx);
-    if (!s_on) {
+    if (!s_on && !s_meter) {
         static bool s_told = false;
         if (s_told) return;
         s_told = true;
@@ -354,12 +407,67 @@ extern "C" void des_memstat_init(void)
             fprintf(stderr, "[memstat] DES_HEAP_FILL (a test): heaps are filled at the game's first frame\n");
         }
     }
+    const char* mods = std::getenv("PS3_VFS_MODS");
+    if (mods && *mods) ps3_vfs_set_mod_hook(vfs_seen);   /* (with no mods it would never be called) */
     const char* v = std::getenv("DES_MEMSTAT");
-    if (!v || (s_level = std::atoi(v)) <= 0) return;
+    if (!v || (s_level = std::atoi(v)) <= 0) {
+        if (!mods || !*mods) return;
+        set_globals();   /* the meter's quiet reads (mods on) */
+        s_meter = true;
+        std::thread(run, 0, true).detach();
+        return;
+    }
     set_globals();
     const char* e = std::getenv("DES_MEMSTAT_EVERY");
     const int every = e && *e ? std::atoi(e) : 60;
     s_on = true;
     fprintf(stderr, "[memstat] DES_MEMSTAT: the game's heaps, read each millisecond; a table every %d s\n", every);
-    std::thread(run, every).detach();
+    std::thread(run, every, false).detach();
+}
+
+/* For the Mods screens' memory meter (des_ui.h's DesMeterRow, mods_limits.cpp): the heaps a mod can fill, each with
+ * its size and its most use in this area, in s_heaps' order; how many rows were written. Nothing while no thread
+ * reads them (no mods, and DES_MEMSTAT off). */
+/* The heaps a mod can fill (the meter's, and des_memstat_full's): not DEBUG, INGAME, SERVER or NETWORK, which hold
+ * the game's own fixed tables and can read as all but full in any session. */
+static bool fillable(const Heap& h)
+{
+    static const char* const kFillable[] = {"MAIN", "HAVOK", "HGSYS", "CORERES", "FFX", "MO", "LUA", "MENU", "TEMP",
+                                            "LOCAL"};
+    for (const char* name : kFillable)
+        if (std::strcmp(name, h.name) == 0) return true;
+    return false;
+}
+
+extern "C" unsigned des_memstat_meter(DesMeterRow* rows, unsigned n)
+{
+    std::lock_guard<std::mutex> lk(s_mtx);
+    if (!s_on && !s_meter) return 0;
+    unsigned k = 0;
+    for (const Heap& h : s_heaps) {
+        if (k >= n || !h.size || !fillable(h)) continue;
+        std::snprintf(rows[k].name, sizeof rows[k].name, "%s", h.name);
+        rows[k].size = h.size;
+        rows[k].peak = h.size - h.area_low;
+        rows[k].now = h.size - h.now;
+        k++;
+    }
+    return k;
+}
+
+/* For a game error (des_limits.cpp): the heap that is all but full now (98% or more), into out; false when none
+ * is. One read, as des_memstat_report's. */
+extern "C" bool des_memstat_full(char* out, unsigned n)
+{
+    std::lock_guard<std::mutex> lk(s_mtx);
+    if (!s_on && !s_meter) set_globals();
+    sample(true);
+    const Heap* most = nullptr;
+    for (const Heap& h : s_heaps)
+        if (h.size && fillable(h) && uint64_t(h.size - h.now) * 100 >= uint64_t(h.size) * 98 &&
+            (!most || uint64_t(h.size - h.now) * most->size > uint64_t(most->size - most->now) * h.size))
+            most = &h;
+    if (!most) return false;
+    if (n) std::snprintf(out, n, "%s", most->name);
+    return true;
 }

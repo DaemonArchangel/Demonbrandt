@@ -6,6 +6,7 @@
 #include "host.hpp"
 #include "host_pads.hpp"
 #include "log_runs.hpp"
+#include "mods_limits.hpp"
 #include "mods.hpp"
 #include "portable.hpp"
 #include "report_addresses.hpp"
@@ -2027,6 +2028,15 @@ std::string system_info() {
         char limits[1024];
         des_limits_summary(limits, sizeof limits);
         o << "Limits reached: " << limits << "\n";
+        for (const mods_limits::Reached& r : mods_limits::reached()) o << "  " << r.text << "\n";
+        // The Mods screens' memory meter: this area's most use of each limit, closest first (none without mods)
+        if (const std::vector<mods_limits::Meter> m = mods_limits::meter(); !m.empty()) {
+            o << "Memory in this area:";
+            for (std::size_t i = 0; i < m.size(); i++) o << (i ? ", " : " ") << m[i].name << " " << m[i].value;
+            if (const std::string mod = mods_limits::largest_share(); !mod.empty())
+                o << " (most mod files: " << mod << ")";
+            o << "\n";
+        }
     }
     // The renderer that runs (the runtime's route switch, rsx_out.h), with why it is D3D12 when Vulkan was asked for.
     // None in a process that never started one (the crash dialog takes the game's from its report: renderer line).

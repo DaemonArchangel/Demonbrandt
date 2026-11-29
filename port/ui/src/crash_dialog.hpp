@@ -20,6 +20,7 @@ struct Content {
     std::string details;  // the top of the stack, or for a hang the guest threads
     bool hang = false;    // the game is not responding (still running), not crashed
     bool lost = false;    // the game lost its graphics device (still running, drawing nothing)
+    std::string limit;    // a limit a mod reached before it, as the player was told (mods_limits.hpp), or ""
 };
 
 struct Actions {

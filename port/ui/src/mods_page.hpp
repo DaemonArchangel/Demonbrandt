@@ -19,6 +19,8 @@
 //                                 list-more.up, list-more.down
 //                      mods-side > mods-summary > summary-head > summary-line, summary-note(.info .warning .offline)
 //                                                   > icon;
+//                                                 mods-meter > meter-head, meter-row > meter-name, meter-gauge
+//                                                   > menu-fill, meter-value; meter-rest (mods_limits.hpp)
 //                                                 mods-button.restart(.focused .none); mods-detail(.none)
 //                                  mods-buttons > mods-button(.focused)
 //                      mods-help > help-title, help-line, mods-button.close
@@ -102,6 +104,9 @@ private:
     int mScrolledFocus = -1;
     unsigned mShown = 0;
     bool mHelping = false;
+    std::string mMeterRml;          // the memory meter as the summary shows it (mods_limits::meter_rml)
+    unsigned mMeterTick = 0;        // updates, to look at the meter about twice a second
+    std::size_t mReachedShown = 0;  // the limits reached that the summary shows
 };
 
 }  // namespace ui
