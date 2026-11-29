@@ -501,7 +501,7 @@ Tested with published mods:
 | `DES_MODS=<name>\|<name>` | The mods that are on, in place of the order file's on and off (the order stays the file's). The Mods cards can't change them then, and the summary says so. |
 | `DES_MODS_DIR=<folder>` | Another mods folder (a test's), with its own order file. |
 | `DES_MODS_PROFILE=<file>` | That mod profile (section 2c), in place of the mods folder's `soulbrandt.me3`. |
-| `DES_PLUGINS=<file>[\|<file>..]` | These native plugins (section 8), in place of the profile's, without the allowed list (tests). |
+| `DES_PLUGINS=<file>[\|<file>..]` | These native plugins (section 8), in place of the profile's, without the allowed list (tests). The session stays offline, as with a gameplay mod. |
 | `PS3_VFS_MODS=<folder>\|<folder>` | The mods' game-file folders, given directly, in that order. Neither `DES_MODS` nor the order file is read, and the Mods window says so. |
 | `PS3_FSLOG=1` | Logs every file the game opens, to see what a mod would need to replace. |
 | `DES_MODS_SPLIT=0` | Mod textures go to the game as they are, full size (section 4e). |
@@ -573,6 +573,8 @@ program, so **it loads only after the player allows that file**.
   - gets a call each frame (`on_frame`), and writes log lines (`log`).
 - **Addresses are per disc:** the table says which disc runs (`disc`), and a plugin for one disc does nothing on
   another.
+- **Online play:** a plugin that loads keeps the session offline, as a gameplay mod does (section 3), since native
+  code can change anything. The notices name it ("the plugin <file name>"); `DES_PLUGINS` set by hand does the same.
 - **Sample:** `port/plugin/sample/sample_plugin.c` logs each character sound bank the game loads (CMake target
   `des_sample_plugin`).
 - **The game's module is linked without identical-code folding** (`/OPT:NOICF` on Windows), so a hook on one

@@ -195,7 +195,8 @@ const std::filesystem::path& profile_in_use();
 // The native plugins the profile in use lists and has on ([[natives]]), in its order; empty with no profile. The
 // plugin loader (des_plugins.cpp) loads those the player allowed.
 std::vector<std::filesystem::path> natives_in_use();
-// The gameplay mods in use, by name, separated by ", ", and "PS3_PATCHES" when it was set by hand.
+// The gameplay mods in use, by name, separated by ", ", then "PS3_PATCHES" when it was set by hand, "the plugin
+// <file name>" for each plugin that loads, and "DES_PLUGINS" when that was set by hand.
 std::string gameplay_names();
 // One line for reports: "none", or "2: Texture Pack (look, 120 files), Rebalance (gameplay, 3 files)".
 std::string summary();
