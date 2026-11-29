@@ -32,7 +32,8 @@
  * The sound engine's limits. Its settings are text inside the program (US 0x016DB448; the disc's
  * magicorchestra2.ini is never opened): 400 cues, 30 bank sets and 400 emitters at once. With mods they are doubled,
  * one digit each in place (des_mods_sound_init), for mods with more and longer sounds. The sound heap (MO) grows with
- * the other heaps; doubling them measured 0.08 MB more of it (docs/185 8.3).
+ * the other heaps; doubling them measured 0.08 MB more of it (docs/185 8.3). Only when the heaps grow: with the
+ * game's 4 MB sound heap (DES_MODS_HEAPS=0, or no room for more), the game's limits stay.
  *
  * When: with any mod on (PS3_VFS_MODS, mods.cpp), all of it. Without mods, a PS3's sizes, so the original layout
  * stays everyone else's.
@@ -312,6 +313,10 @@ extern "C" void des_mods_sound_init(void)
     if (!s_modded) return;
     if (const char* v = std::getenv("DES_MODS_SOUND"); v && std::strcmp(v, "0") == 0) {
         std::fprintf(stderr, "[des] the sound engine's limits: its own (DES_MODS_SOUND=0)\n");
+        return;
+    }
+    if (!s_heaps) {   /* (more cues and banks at once need the bigger sound heap) */
+        std::fprintf(stderr, "[des] the sound engine's limits: its own (the heaps keep the game's sizes)\n");
         return;
     }
     struct Num {
