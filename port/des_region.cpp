@@ -2,6 +2,7 @@
  * language its text is shown in. */
 #include "des_region.h"
 #include "ps3emu/ppu_lift.h"   /* vm_read32, vm_write32 */
+#include "ps3emu/ppu_patch.h"   /* the guard on mods' program patches */
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -192,4 +193,28 @@ extern "C" void des_region_language(void)
     if (des_region() != DesRegion::EU && l->index < 0) return;
     ps3_setenv("PS3_SYS_LANG", l->sys);
     fprintf(stderr, "[des] language: %s%s\n", l->name, from_pc ? " (the PC's language, else English)" : "");
+}
+
+/* Mods' program patches (des_region.h): every address in the tables is one the port's code reads or changes, so a
+ * patch that writes over one of them (its first four bytes) is not applied. Code addresses don't get here: the
+ * runtime leaves code patches out first. */
+namespace {
+int des_patch_guard(uint32_t addr, uint32_t size, char* why, size_t cap)
+{
+    for (const des_region_detail::Pair& p : des_region_detail::kEu) {   /* (each table lists every US address) */
+        const uint32_t at = des_region_addr(p.us);
+        if (!at || at == kDesNotOnDisc) continue;
+        if (addr < at + 4 && at < addr + size) {
+            snprintf(why, cap, "it writes at 0x%08X, which the port's own code reads or changes (a setting may "
+                               "already do what this patch does)", at);
+            return 1;
+        }
+    }
+    return 0;
+}
+}
+
+void des_patch_guard_install()
+{
+    ppu_patch_set_guard(des_patch_guard);
 }

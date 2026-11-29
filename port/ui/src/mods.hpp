@@ -59,6 +59,8 @@ struct Mod {
                                         // holds a whole file at once: a .dcx file's unpacked size, another's own
     std::string largestLoadFile;        // that file (below root, '/')
     bool loose = false;                 // it has no game folders (problem says so); plan() may find where its files go
+    std::vector<std::string> patches;   // its patch files (patch_file), UTF-8 paths: changes to the program's data,
+                                        // made at start (ps3recomp ppu_patch.h, PS3_PATCHES)
     std::vector<Move> moves;            // plan(): where each loose file goes, from the game's own files; place()
                                         // moves them
     bool enabled = false;               // "on" in the order file (or named in a test's DES_MODS)
@@ -106,6 +108,10 @@ std::vector<Mod> scan(const std::filesystem::path& modsFolder, const std::string
 // how the game plays. Textures, models, text, sound, movies, effects, menus and lighting do not; the game's parameters,
 // maps' layouts and collision, characters, objects, scripts and anything the list does not know do.
 bool gameplay_file(const std::string& rel);
+
+// A patch file for the program, in RPCS3's format (docs/143 section 4c): "patch.yml", or a name ending in
+// "_patch.yml", at the top of the mod's folder or beside its game folders. True for such a file's name, any case.
+bool patch_file(const std::string& name);
 
 // Whether the game could ever open a mod's file (below its root, '/'). The runtime gives the game a mod's file only
 // when the game opens that path, so a file at a path the game never opens changes nothing, whatever it holds. No: a

@@ -533,6 +533,55 @@ int main() {
             expect(gameplay_in_use(), "not gameplay")});
     });
 
+    // ---- Patch files for the program (docs/143 section 4c) ----
+    run("patch_names", [](const fs::path&) {
+        return all({expect(patch_file("patch.yml") && patch_file("PATCH.YML") && patch_file("imported_patch.yml") &&
+                               patch_file("BLUS30443_patch.yml"),
+                           "a patch file's name not known"),
+            expect(!patch_file("patch.yaml") && !patch_file("patch.yml.bak") && !patch_file("mypatch.yml") &&
+                       !patch_file("x/patch.yml"),
+                "another name taken for a patch file")});
+    });
+    run("patch_only", [](const fs::path& t) {
+        write(t / "P" / "patch.yml", "Version: 1.2\n");
+        write(t / "P" / "readme.txt");
+        const Mod m = read(t / "P");
+        return all({expect(m.usable(), "not usable: " + m.problem), expect(m.kind == Kind::Gameplay, "not gameplay"),
+            expect(m.patches.size() == 1 && m.patches[0] == utf8(t / "P" / "patch.yml"), "patches"),
+            expect(m.gameplay.size() == 1 && m.gameplay[0] == "patch.yml", "gameplay list"),
+            expect(m.root.empty() && !m.loose, "root or loose")});
+    });
+    run("patch_beside_game_folders", [](const fs::path& t) {
+        write(t / "Q" / "PS3_GAME" / "USRDIR" / "menu" / "m.tpf");
+        write(t / "Q" / "PS3_GAME" / "USRDIR" / "patch.yml");
+        write(t / "Q" / "BLUS30443_patch.yml");
+        const Mod m = read(t / "Q");
+        return all({expect(m.usable(), "not usable: " + m.problem), expect(m.kind == Kind::Gameplay, "not gameplay"),
+            expect(m.patches.size() == 2, "patches: " + std::to_string(m.patches.size())),
+            expect(m.files == 1 && m.unusedFiles == 0, "the patch file counted as a game file")});
+    });
+    run("apply_patches", [](const fs::path& t) {
+        ps3_setenv("PS3_PATCHES", "");
+        write(t / "mods" / "P" / "patch.yml");
+        write(t / "mods" / "Q" / "menu" / "m.tpf");
+        write(t / "mods" / "Q" / "imported_patch.yml");
+        apply(t, "P|Q");
+        const std::string patches = env("PS3_PATCHES"), roots = env("PS3_VFS_MODS");
+        ps3_setenv("PS3_PATCHES", "");
+        return all({expect(in_use().size() == 2, "in use"), expect(gameplay_in_use(), "not gameplay"),
+            expect(patches == utf8(t / "mods" / "P" / "patch.yml") + "|" + utf8(t / "mods" / "Q" / "imported_patch.yml"),
+                "PS3_PATCHES " + patches),
+            expect(roots == utf8(t / "mods" / "Q"), "PS3_VFS_MODS " + roots)});
+    });
+    run("apply_patches_given", [](const fs::path& t) {
+        ps3_setenv("PS3_PATCHES", "given.yml");
+        write(t / "mods" / "P" / "patch.yml");
+        apply(t, "P");
+        const std::string patches = env("PS3_PATCHES");
+        ps3_setenv("PS3_PATCHES", "");
+        return expect(patches == "given.yml", "PS3_PATCHES " + patches);
+    });
+
     fs::remove_all(g_root, ec);
     std::printf("mods_check: %d passed, %d failed\n", g_passed, g_failed);
     return g_failed ? 1 : 0;

@@ -168,7 +168,7 @@ void ModsPage::render() {
                 rml += "<mod-line class=\"note\"><icon class=\"info\"/>Some of its changes are replaced by " +
                        quoted(by) + ".</mod-line>";
             else if (m.kind == mods::Kind::Gameplay)
-                rml += "<mod-line class=\"gameplay\"><icon class=\"warning\"/>" + escape(mods_gameplay_line()) +
+                rml += "<mod-line class=\"gameplay\"><icon class=\"warning\"/>" + escape(mods_gameplay_line(m)) +
                        "</mod-line>";
             else
                 rml += "<mod-line>Changes how the game looks or sounds.</mod-line>";

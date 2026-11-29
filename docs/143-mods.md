@@ -205,7 +205,8 @@ the game's own files in place, or changes the program. That is the server's job:
 
 - **Mods for the PS3 game or for RPCS3 that replace the game's files** work as they are: textures, fonts, text, models,
   parameters.
-- **Mods that change the game's program** don't: an `EBOOT.BIN`, or RPCS3 patches (`patch.yml`).
+- **Mods that change the game's program:** an `EBOOT.BIN` doesn't work. RPCS3 patches (`patch.yml`) work when
+  they change only the program's data (section 4c).
 - **Script mods** (`.luabnd.dcx.sdat` and the talk scripts): a plain script file works. A published mod's
   replacement for the tutorial's script loaded and the level ran as usual. A script locked again for the PS3
   can't be read (section 1).
@@ -224,6 +225,26 @@ the game's own files in place, or changes the program. That is the server's job:
 
   A texture mod with every map texture at twice the disc's size loads and draws in every world. A single file that
   needs more than about 204 MB unpacked still can't load; the log names it. Without mods, the game has a PS3's sizes.
+
+## 4c. Program patches
+
+A mod can carry patches for the game's program in RPCS3's format: a `patch.yml`, or a file whose name ends in
+`_patch.yml` (`imported_patch.yml`, `BLUS30443_patch.yml`). It goes at the top of the mod's folder or beside its game
+folders. A mod can be only a patch file.
+
+- **When they apply:** at start, before the game runs, for the disc the patch was made for. Each patch names its
+  program by a hash; a patch for another disc's program is left alone, and the log says which programs the file is
+  for.
+- **What applies:** a patch that changes only the program's data (numbers, text, tables). A patch that changes its
+  code doesn't, because this PC version's program was translated from the original code once, at setup. The log says
+  so for each patch: `[patch] ... not applied: it changes the program's code at ...`.
+- **Patches the port already does:** a patch that writes where the port's own code reads or changes the program is
+  not applied either. RPCS3's aspect ratio patch is one: Settings > Display > Aspect ratio does the same.
+- **Gameplay:** a mod with a patch file counts as a gameplay mod (section 3), since a patch can change anything.
+- **Several mods:** every patch file of every mod that is on is read, in the mods' order; where two write the same
+  bytes, the later one's stays.
+
+The log has a `[patch]` line for each patch: applied, with its number of writes, or not, and why.
 
 ## 5. How it works
 
@@ -260,6 +281,7 @@ the game's own files in place, or changes the program. That is the server's job:
 | `DES_MODS_DIR=<folder>` | Another mods folder (a test's), with its own order file. |
 | `PS3_VFS_MODS=<folder>\|<folder>` | The mods' game-file folders, given directly, in that order. Neither `DES_MODS` nor the order file is read, and the Mods window says so. |
 | `PS3_FSLOG=1` | Logs every file the game opens, to see what a mod would need to replace. |
+| `PS3_PATCHES=<file>\|<file>` | Patch files (section 4c), given directly. The mods' patch files aren't read then. |
 | `DES_VRAM_MB=<256-512>` | Video memory of that size, with or without mods (256: a PS3's, to compare). |
 | `DES_SYSMEM_MB=<256-511>` | The game's memory window of that size, with or without mods (256: a PS3's). |
 | `DES_MODS_HEAPS=0` | The game's own heap sizes with mods on (the window, video memory and the file loader's heap still grow). |
@@ -271,7 +293,8 @@ the game's own files in place, or changes the program. That is the server's job:
 found, the unusable cases and their reasons (locked files among them), every reason's card text and advice, loose
 files planned and put in place (against a made-up game folder), the order file (read with a byte order mark, CRLF,
 comments, unknown lines and missing folders; written over itself; `DES_MODS` taken over once), shared files and which
-mod covers which, and `PS3_VFS_MODS` in the order file's order. ps3recomp's `libs/filesystem/tests/test_vfs_path.c` checks the path parts the runtime uses.
+mod covers which, `PS3_VFS_MODS` in the order file's order, and patch files (a mod of only a patch file, one beside
+game folders, `PS3_PATCHES`). ps3recomp's `runtime/patch/tests/test_ppu_patch.cpp` checks reading and applying them. ps3recomp's `libs/filesystem/tests/test_vfs_path.c` checks the path parts the runtime uses.
 
 ## 7. Known limits
 

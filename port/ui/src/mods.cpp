@@ -283,6 +283,32 @@ bool unused_file(const std::string& low) {
 // A mod's files below its root: the count, the game folders they are in, and the first few that make it a gameplay
 // mod. Notes, pictures and file managers' leftovers beside the game's folders are not the mod's, nor are files the
 // game never opens (unused_file).
+// The patch files at the top of dir, into m.patches (once each)
+void find_patches(Mod& m, const fs::path& dir) {
+    std::error_code ec;
+    std::vector<std::string> found;
+    for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end;
+         it.increment(ec)) {
+        std::error_code e2;
+        if (it->is_regular_file(e2) && patch_file(utf8(it->path().filename()))) found.push_back(utf8(it->path()));
+    }
+    std::sort(found.begin(), found.end());
+    for (const std::string& f : found)
+        if (std::find(m.patches.begin(), m.patches.end(), f) == m.patches.end()) m.patches.push_back(f);
+}
+
+// A mod with patch files changes the program, so it is a gameplay mod (its patches can change anything)
+void note_patches(Mod& m) {
+    if (m.patches.empty()) return;
+    m.kind = Kind::Gameplay;
+    for (const std::string& f : m.patches) {
+        if (m.gameplay.size() >= kGameplayShown) break;
+        std::string rel = utf8(from_utf8(f).lexically_relative(m.folder));
+        std::replace(rel.begin(), rel.end(), '\\', '/');
+        if (std::find(m.gameplay.begin(), m.gameplay.end(), rel) == m.gameplay.end()) m.gameplay.push_back(rel);
+    }
+}
+
 void walk(Mod& m) {
     std::error_code ec;
     for (fs::recursive_directory_iterator it(m.root, fs::directory_options::skip_permission_denied, ec), end;
@@ -296,6 +322,11 @@ void walk(Mod& m) {
         // (notes and pictures anywhere: the game has no file of those kinds)
         if (junk_file(low, name) || note_file(low)) continue;
         const bool top = low.find('/') == std::string::npos;
+        if (top && patch_file(name)) {   // (read by the runtime, not opened by the game)
+            const std::string f = utf8(it->path());
+            if (std::find(m.patches.begin(), m.patches.end(), f) == m.patches.end()) m.patches.push_back(f);
+            continue;
+        }
         if (top) {
             if (low == "eboot.bin") {
                 m.why = Problem::Program;
@@ -328,7 +359,9 @@ void walk(Mod& m) {
         }
     }
     std::sort(m.areas.begin(), m.areas.end());
+    note_patches(m);
     if (!m.usable()) return;
+    if (m.files == 0 && !m.patches.empty()) return;   // (only patch files: fine)
     if (m.files == 0 && m.unusedFiles > 0) {
         m.why = Problem::NoGameFiles;
         m.problem = "The game never opens any of its files (" + join(m.unused, ", ") +
@@ -438,6 +471,11 @@ bool gameplay_file(const std::string& relIn) {
     return true;
 }
 
+bool patch_file(const std::string& name) {
+    const std::string low = lower(name);
+    return low == "patch.yml" || (ends_with(low, "_patch.yml") && low.find('/') == std::string::npos);
+}
+
 bool game_opens(const std::string& relIn) {
     const std::string rel = lower(relIn);
     const std::size_t slash = rel.find('/');
@@ -470,7 +508,16 @@ Mod read(const fs::path& modFolder) {
         return m;
     }
     m.root = find_root(modFolder, m);
-    if (m.root.empty()) return m;
+    find_patches(m, modFolder);
+    if (m.root.empty()) {
+        if (!m.patches.empty() && m.why == Problem::NoGameFiles) {   // only patch files: nothing to put in place
+            m.why = Problem::None;
+            m.problem.clear();
+            m.loose = false;
+        }
+        note_patches(m);
+        return m;
+    }
     walk(m);
     return m;
 }
@@ -725,7 +772,7 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
                              m.problem.c_str());
                 continue;
             }
-            roots.push_back(utf8(m.root));
+            if (!m.root.empty()) roots.push_back(utf8(m.root));
             sInUse.push_back(m);
         }
         for (const std::string& name : named) {
@@ -740,6 +787,15 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
         }
     }
     for (const Mod& m : sInUse) sGameplay = sGameplay || m.kind == Kind::Gameplay;
+    std::vector<std::string> patches;   // (the first mod's first: a later patch writes over an earlier one)
+    for (const Mod& m : sInUse) patches.insert(patches.end(), m.patches.begin(), m.patches.end());
+    if (!patches.empty()) {
+        if (const char* given = std::getenv("PS3_PATCHES"); given && *given)
+            std::fprintf(stderr, "[mods] PS3_PATCHES is set, so the mods' %zu patch file(s) aren't read\n",
+                         patches.size());
+        else
+            ps3_setenv("PS3_PATCHES", join(patches, "|").c_str());
+    }
     std::fprintf(stderr, "[mods] on, the first one first: %s\n", summary().c_str());
     for (const Mod& m : sInUse)
         if (m.kind == Kind::Gameplay)
@@ -777,7 +833,9 @@ std::string summary() {
     if (sInUse.empty()) return "none";
     std::vector<std::string> parts;
     for (const Mod& m : sInUse)
-        parts.push_back(m.name + " (" + kind_word(m.kind) + ", " + std::to_string(m.files) + " files)");
+        parts.push_back(m.name + " (" + kind_word(m.kind) + ", " + std::to_string(m.files) + " files" +
+                        (m.patches.empty() ? std::string() : ", " + std::to_string(m.patches.size()) + " patch files") +
+                        ")");
     return std::to_string(sInUse.size()) + ": " + join(parts, ", ");
 }
 
