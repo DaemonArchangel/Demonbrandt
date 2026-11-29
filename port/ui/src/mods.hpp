@@ -112,8 +112,14 @@ bool gameplay_file(const std::string& rel);
 // file in a folder at the top that the game doesn't have ("backup/facegen/facegen.fgbnd": a copy of the game's own
 // file, kept to undo the mod), and, when the game's own files are known (PS3_VFS_ROOT), a file at a path the game
 // doesn't have whose name ends in a way none of the game's files does ("param/x.parambnd.dcx.bak"). Yes: everything
-// else, files beside the game's folders included (not known). No folder names are listed: the game's own files decide.
+// else, files beside the game's folders included (not known), and music in an open format for a bank the game has
+// (music_file). No folder names are listed: the game's own files decide.
 bool game_opens(const std::string& rel);
+
+// A mod's music in an open format (mods_sound.cpp, docs/184 stage 4a): sound/<bank>/<entry>.wav (or .flac, .ogg,
+// .opus), with an optional sound/<bank>/<entry>.loop, plays in place of that entry of sound/<bank>.mowb. True for such
+// a path (below the mod's root, '/', any case), with the bank's name ("ds_bgm_m01") and the entry (1 and up).
+bool music_file(const std::string& rel, std::string* bank = nullptr, unsigned* entry = nullptr);
 // The Mods window's note on a mod's files that the game never opens (Mod::unused); "" when it has none.
 std::string unused_note(const Mod& mod);
 

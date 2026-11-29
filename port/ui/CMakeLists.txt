@@ -287,6 +287,17 @@ if(MSVC)
   target_compile_options(mods_check PRIVATE /EHsc /W3)
 endif()
 
+# mods_sound.cpp on its own (tests/mods_sound_check.cpp): which mod paths are music, and a made-up bank written again
+# with a stand-in for a made-up WAV (docs/184 stage 4a). The same on every platform; CI runs it on both (host.yml).
+# Built on demand:
+#   cmake --build <build> --target mods_sound_check, then mods_sound_check
+add_executable(mods_sound_check EXCLUDE_FROM_ALL tests/mods_sound_check.cpp src/mods_sound.cpp src/mods.cpp)
+target_include_directories(mods_sound_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(mods_sound_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+if(MSVC)
+  target_compile_options(mods_sound_check PRIVATE /EHsc /W3)
+endif()
+
 # The button page on its own (tests/button_icons_check.cpp): the font files read, a page decoded and drawn again for
 # each device, from made-up files (no game data). With --ccm and --tpf, the player's own, and --png <folder> writes the
 # pages drawn, to look at (docs/138). Built on demand:

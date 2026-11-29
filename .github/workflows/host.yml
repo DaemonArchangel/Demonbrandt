@@ -389,6 +389,14 @@ jobs:
           cmake --build build/host --target mods_check
           build/host/ui/mods_check.exe
 
+      # mods_sound.cpp on its own (port/ui/tests/mods_sound_check.cpp): a mod's music in an open format, written into a
+      # made-up bank as a stand-in (docs/184 stage 4a). Linux runs it below.
+      - name: Mod music
+        shell: bash
+        run: |
+          cmake --build build/host --target mods_sound_check
+          build/host/ui/mods_sound_check.exe
+
       # The menus' keys on their own (port/ui/tests/input_map_check.cpp): a pad's buttons as keys with the menu
       # chord's rule, each key's command in the F1 menu, what is held, the prompts' buttons. Linux runs it below.
       - name: The menus' keys
@@ -968,6 +976,12 @@ jobs:
         run: |
           cmake --build build/host --target mods_check
           build/host/ui/mods_check
+
+      # Mod music, as on Windows above.
+      - name: Mod music
+        run: |
+          cmake --build build/host --target mods_sound_check
+          build/host/ui/mods_sound_check
 
       # The menus' keys, as on Windows above.
       - name: The menus' keys

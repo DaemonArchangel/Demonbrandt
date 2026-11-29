@@ -225,6 +225,25 @@ the game's own files in place, or changes the program. That is the server's job:
   A texture mod with every map texture at twice the disc's size loads and draws in every world. A single file that
   needs more than about 204 MB unpacked still can't load; the log names it. Without mods, the game has a PS3's sizes.
 
+## 4a. Music in an open format
+
+The game's music is ATRAC3plus, in banks (`sound/<bank>.mowb`, one track per entry from 1 up). A mod can put a track
+there in an open format, with no converting:
+
+- **The file:** `sound/<bank>/<entry>.wav` in the mod's game-file folder, beside where the bank would be. For
+  example, `sound/ds_bgm_m01/1.wav` plays in place of the bank `ds_bgm_m01`'s first track.
+- **Formats:** WAV (16-bit, 24-bit or 32-bit float, any rate, mono or stereo). FLAC, Ogg Vorbis and Opus are found and
+  measured, but play silence until the runtime gets FFmpeg's readers (a later release).
+- **The loop:** `sound/<bank>/<entry>.loop`, one line: `none`, or `<start> <end>` in the file's own samples, the end
+  included. Without one, the track loops whole if the game's track looped.
+- **The rate:** the file is resampled to the track's (48 kHz for the game's music).
+
+At each start, every bank with such a file is written again into `<data folder>\mod_sound\files`, first in the mods'
+folders, with a stand-in for each track: the game's own track header with the new length and loop, and the file's
+name. The game plays the stand-in as its own track; the runtime (ps3recomp `cellAtrac.c`, `atrac_host.c`) reads the
+file in its place. A mod that also has the bank itself gets its bank written again, with the same stand-ins. The log
+has a `[mods] music:` line for each track, and one for each file it can't use, with the reason.
+
 ## 5. How it works
 
 - **At start** (`port/ui/src/mods.cpp`): the mods that are on and usable become `PS3_VFS_MODS`, their game-file
@@ -265,13 +284,17 @@ the game's own files in place, or changes the program. That is the server's job:
 | `DES_MODS_HEAPS=0` | The game's own heap sizes with mods on (the window, video memory and the file loader's heap still grow). |
 | `DES_CORERES_MB=<12-...>` | The file loader's heap of that size, with or without mods (12: the game's own; the most is what the window has left). |
 | `DES_MEMSTAT=1` | Logs how full the game's heaps get, the video memory heap (LOCAL) and the file loader's (CORERES) among them. |
+| `DES_MODS_MUSIC=0` | The mods' banks as they are: no stand-ins for their music in an open format (section 4a). |
+| `DES_MODS_MUSIC_DIR=<folder>` | Writes the banks with stand-ins there in place of `<data folder>\mod_sound`. |
 | `DES_UI_OPEN=mods` | Opens the Mods window at start (for screenshots, with `DES_UI_KEYS` and `DES_UI_SHOT`). |
 
 `port/ui/tests/mods_check.cpp` (CI, Windows and Linux) checks the look and gameplay rules, where a mod's files are
 found, the unusable cases and their reasons (locked files among them), every reason's card text and advice, loose
 files planned and put in place (against a made-up game folder), the order file (read with a byte order mark, CRLF,
 comments, unknown lines and missing folders; written over itself; `DES_MODS` taken over once), shared files and which
-mod covers which, and `PS3_VFS_MODS` in the order file's order. ps3recomp's `libs/filesystem/tests/test_vfs_path.c` checks the path parts the runtime uses.
+mod covers which, and `PS3_VFS_MODS` in the order file's order. `port/ui/tests/mods_sound_check.cpp` (CI, Windows
+and Linux) writes a made-up bank again with a stand-in for a made-up WAV and checks its header, loop, length and the
+bank's index. ps3recomp's `libs/filesystem/tests/test_vfs_path.c` checks the path parts the runtime uses.
 
 ## 7. Known limits
 

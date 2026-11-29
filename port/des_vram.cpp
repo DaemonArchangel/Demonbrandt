@@ -50,6 +50,7 @@ extern "C" uint32_t vm_rsx_local_size(void);   /* ps3recomp runtime/memory/vm.h 
 extern "C" uint32_t vm_sysmem_size(void);      /* ps3recomp runtime/memory/vm.h: the sys_memory window */
 extern "C" void ps3_setenv(const char* name, const char* value);   /* boot_main.cpp */
 extern "C" void des_ui_mods_early(void);   /* des_ui.h: the mods in use, found now (PS3_VFS_MODS) */
+extern "C" void des_ui_mods_sound(void);   /* des_ui.h: stand-ins for a mod's music in an open format */
 extern "C" unsigned long long des_ui_mods_largest_load(char* which, unsigned n);   /* des_ui.h (mods.cpp) */
 
 namespace {
@@ -155,6 +156,7 @@ void set_unless_given(const char* name, unsigned mb, const char* what)
 extern "C" void des_vram_choose(void)
 {
     des_ui_mods_early();   /* (the Mods window's choice: the settings come later, after the guest space is reserved) */
+    des_ui_mods_sound();   /* (before the game opens a file: its banks go first in PS3_VFS_MODS) */
     const char* mods = std::getenv("PS3_VFS_MODS");
     const bool modded = mods && *mods;
 

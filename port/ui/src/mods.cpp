@@ -438,6 +438,22 @@ bool gameplay_file(const std::string& relIn) {
     return true;
 }
 
+bool music_file(const std::string& relIn, std::string* bank, unsigned* entry) {
+    const std::string rel = lower(relIn);
+    if (!starts_with(rel, "sound/")) return false;
+    const std::size_t slash = rel.find('/', 6), dot = rel.rfind('.');
+    if (slash == std::string::npos || slash == 6 || rel.find('/', slash + 1) != std::string::npos) return false;
+    if (dot == std::string::npos || dot <= slash + 1) return false;
+    const std::string ext = rel.substr(dot + 1), num = rel.substr(slash + 1, dot - slash - 1);
+    if (!(ext == "wav" || ext == "flac" || ext == "ogg" || ext == "opus" || ext == "loop")) return false;
+    if (num.size() > 5 || num.find_first_not_of("0123456789") != std::string::npos) return false;
+    const unsigned n = unsigned(std::stoul(num));
+    if (n == 0) return false;   // (entry 0 is the bank's index)
+    if (bank) *bank = rel.substr(6, slash - 6);
+    if (entry) *entry = n;
+    return true;
+}
+
 bool game_opens(const std::string& relIn) {
     const std::string rel = lower(relIn);
     const std::size_t slash = rel.find('/');
@@ -445,6 +461,8 @@ bool game_opens(const std::string& relIn) {
     const std::string top = rel.substr(0, slash);
     std::lock_guard<std::mutex> lock(sGameLock);
     const GameFiles& game = game_files();
+    if (std::string bank; music_file(rel, &bank))   // (played through the bank: mods_sound.cpp)
+        return game.paths.empty() || game.paths.count("sound/" + bank + ".mowb") != 0;
     // (the folders a disc may lack, the game may still look in: kGameFolders counts too)
     if (!one_of(top, kGameFolders) && !game.tops.count(top)) return false;
     if (game.paths.empty() || game.paths.count(rel)) return true;
