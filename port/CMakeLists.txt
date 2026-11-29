@@ -202,6 +202,7 @@ add_executable(des_boot
     "${CMAKE_CURRENT_SOURCE_DIR}/des_memstat.cpp"           # DES_MEMSTAT: how full the game's heaps get
     "${CMAKE_CURRENT_SOURCE_DIR}/des_vram.cpp"              # more memory for mods (docs/143)
     "${CMAKE_CURRENT_SOURCE_DIR}/des_limits.cpp"            # the game's fixed limits, named when reached
+    "${CMAKE_CURRENT_SOURCE_DIR}/des_plugins.cpp"           # native plugins (port/plugin/des_plugin.h)
     "${CMAKE_CURRENT_SOURCE_DIR}/des_pantheon.cpp"         # the checks on Pantheon records from other players
     "${CMAKE_CURRENT_SOURCE_DIR}/des_prework.cpp"           # startup work: the shader cache, behind a progress bar
     "${CMAKE_CURRENT_SOURCE_DIR}/des_pso_predict.cpp"       # the pipelines the game can ask for, from its files
@@ -454,6 +455,16 @@ else()
 endif()
 
 target_link_libraries(des_boot PRIVATE ps3recomp_runtime)
+# Native plugins' hooks: Dobby where it builds (port/plugin/dobby.cmake).
+include("${CMAKE_CURRENT_SOURCE_DIR}/plugin/dobby.cmake")
+if(DES_PLUGINS_HOOKS)
+    target_link_libraries(des_boot PRIVATE dobby_static)
+    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/des_plugins.cpp" PROPERTIES
+        COMPILE_DEFINITIONS DES_PLUGINS_HOOKS=1)
+    # The sample plugin (docs/143 section 8), built on demand: cmake --build <build> --target des_sample_plugin
+    add_library(des_sample_plugin MODULE EXCLUDE_FROM_ALL "${CMAKE_CURRENT_SOURCE_DIR}/plugin/sample/sample_plugin.c")
+    set_target_properties(des_sample_plugin PROPERTIES PREFIX "")
+endif()
 if(DES_HOST_STATIC_CRT)
     target_link_options(des_boot PRIVATE ${DES_HYBRID_CRT_LINK})
 endif()
@@ -789,6 +800,12 @@ if(DES_SPLIT)
         target_compile_definitions(des_game PRIVATE ${_des_boot_COMPILE_DEFINITIONS})
         target_compile_options(des_game PRIVATE ${_des_boot_COMPILE_OPTIONS})
         target_link_options(des_game PRIVATE "${_des_map}des_game.map")
+        # No identical-code folding: a native plugin's hook on one game function must not land on another with the
+        # same code (17.6% of them share it when folded, docs/185 8.4); 2.6% bigger. lld on Linux and macOS doesn't
+        # fold unless asked.
+        if(WIN32 AND NOT DES_DEBUG_INFO)
+            target_link_options(des_game PRIVATE /OPT:NOICF)
+        endif()
         if(DES_DEBUG_INFO AND WIN32)
             target_link_options(des_game PRIVATE /DEBUG /OPT:REF /OPT:ICF)
         endif()

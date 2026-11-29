@@ -2,6 +2,7 @@
 #include "mods.hpp"
 #include "mods_profile.hpp"
 #include "path_utf8.hpp"
+#include "sha256.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -28,6 +29,24 @@ bool sFromEnv = false;
 fs::path sProfile;   // the mod profile apply used, if any
 fs::path sProfileDir;   // the mods folder it was for
 std::optional<mods_profile::Profile> sProfileData;   // what it said, read once at the start
+
+// The plugins the player allowed: <data folder>\plugins_allowed.txt, a line per file, "<SHA-256> <file name>" (the
+// name is for the reader; the sum decides), '#' starts a comment. A changed file has another sum, so it must be
+// allowed again.
+constexpr const char* kPluginsAllowed = "plugins_allowed.txt";
+
+bool plugin_allowed(const fs::path& list, const std::string& sum) {
+    std::ifstream in(list);
+    std::string line;
+    while (std::getline(in, line)) {
+        const std::size_t at = line.find_first_not_of(" \t");
+        if (at == std::string::npos || line[at] == '#') continue;
+        std::string first = line.substr(at, line.find_first_of(" \t\r", at) - at);
+        for (char& c : first) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (first == sum) return true;
+    }
+    return false;
+}
 
 // The game's top folders (a disc's USRDIR): a folder holding one of them holds what USRDIR holds.
 constexpr const char* kGameFolders[] = {"chr", "facegen", "font", "item", "map", "menu", "movie", "msg", "mtd", "obj",
@@ -818,7 +837,7 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
                                  utf8(pkg.path).c_str());
                 for (const mods_profile::Native& n : p.natives)
                     if (n.enabled)
-                        std::fprintf(stderr, "[mods]   native %s: not loaded (plugins aren't loaded yet)\n",
+                        std::fprintf(stderr, "[mods]   native %s: a plugin (the plugin loader says whether it loads)\n",
                                      utf8(n.path).c_str());
                 for (const std::string& note : p.notes)
                     std::fprintf(stderr, "[mods]   not used here: %s\n", note.c_str());
@@ -847,6 +866,28 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
             if (!there) std::fprintf(stderr, "[mods] %s is on, but the mods folder has no such folder\n", name.c_str());
         }
         if (!roots.empty()) ps3_setenv("PS3_VFS_MODS", join(roots, "|").c_str());
+        /* The profile's plugins that the player allowed, for the plugin loader (des_plugins.cpp), unless a test named
+         * its own. A plugin is native code: it loads only when this exact file (its SHA-256) is in the allowed list. */
+        if (const char* given = std::getenv("DES_PLUGINS"); !given || !*given) {
+            const fs::path list = dataDir / kPluginsAllowed;
+            std::vector<std::string> natives;
+            for (const fs::path& n : natives_in_use()) {
+                std::error_code ec;
+                if (!fs::is_regular_file(n, ec)) {
+                    std::fprintf(stderr, "[mods]   plugin %s: not there\n", utf8(n).c_str());
+                    continue;
+                }
+                const std::string sum = ui::sha256_file(n);
+                if (sum.empty() || !plugin_allowed(list, sum)) {
+                    std::fprintf(stderr, "[mods]   plugin %s: not loaded, not allowed yet. It is native code that runs "
+                                 "with your rights, like any program; to allow this file, add the line \"%s %s\" to "
+                                 "%s\n", utf8(n).c_str(), sum.c_str(), utf8(n.filename()).c_str(), utf8(list).c_str());
+                    continue;
+                }
+                natives.push_back(utf8(n));
+            }
+            if (!natives.empty()) ps3_setenv("DES_PLUGINS", join(natives, "|").c_str());
+        }
         if (sInUse.empty()) {
             if (!all.empty())
                 std::fprintf(stderr, "[mods] %zu in the mods folder, none on\n", all.size());
@@ -878,6 +919,14 @@ bool gameplay_in_use() {
 
 bool from_environment() {
     return sFromEnv;
+}
+
+std::vector<fs::path> natives_in_use() {
+    std::vector<fs::path> out;
+    if (sProfileData)
+        for (const mods_profile::Native& n : sProfileData->natives)
+            if (n.enabled) out.push_back(n.path);
+    return out;
 }
 
 std::string gameplay_names() {

@@ -331,6 +331,7 @@
   "/MAP:des_game.map",
   "/NODEFAULTLIB",
   "/NOENTRY",
+  "/OPT:NOICF",
   "/MANIFEST:NO",
   "{gen}/game_libc_kernel32.lib"
  ],
