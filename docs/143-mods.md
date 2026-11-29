@@ -176,27 +176,41 @@ in place of `load_order.txt`.
   path = 'plugins\something.dll'
   ```
 
-  - **The order is me3's:** packages load in the file's order, moved by `load_after` and `load_before` (each an `id`,
-    with `optional = true` when the other may be missing). Where two packages have the same file, the one that loads
+  - **The order is me3's** (the same steps as its code): packages load in the file's order, moved by `load_after` and
+    `load_before`. Each of those names an `id`, with `optional = true` when the other may be missing. A package that
+    is off still takes part in the order, as in me3. Where two packages have the same file, the one that loads
     **later** gives it, as in me3. The Mods window lists them the other way round, the one that gives a file first, as
     it does for the order file.
-  - A package without an `id` is named by its `path`. `enabled = false` keeps it off.
-  - A package may be a folder of the mods folder, or any folder elsewhere. One whose folder isn't there is passed over
-    (the log names it).
+  - A package without an `id` is named by its full path, as in me3, so another package's `load_after` names it by that
+    path. `enabled = false` keeps it off.
+  - A package may be a folder of the mods folder, or any folder elsewhere. The Mods window shows a folder of the mods
+    folder by its own name, and a folder elsewhere by its `id` (or its folder's name when it has none). Two mods with
+    the same name are told apart with "(2)", "(3)".
+  - A package whose folder isn't there is passed over before the order is worked out, as in me3. The log names it.
   - The mods folder's folders the profile doesn't name come after, off.
+  - me3's other spellings work too: `[[package]]` for `[[packages]]`, `[[native]]` for `[[natives]]`, and `source` for
+    a package's `path`.
+- **Read once, at the start.** A profile written or changed while the game runs is used from the next start.
 - **Not used:** natives (plugins) are listed in the log, not loaded: Soulbrandt has no plugins yet. Keys me3 has for its
   own games (`savefile`, `start_online`, `disable_arxan`, `mem_patch`, `debug_properties` and others) are named in the
   log and passed over.
-- **When it isn't used:** a profile that can't be read, has another `profileVersion`, lists only other games under
-  `[[supports]]`, names a package to load after or before one it doesn't list (not optional), or has `load_after` and
-  `load_before` going round in a circle. The log says why, and the order file is used as before.
+- **When it isn't used:**
+  - the profile can't be read: it isn't UTF-8, or it isn't TOML (a key given twice, an escape that isn't one, ...);
+  - it has another `profileVersion`, or lists only other games under `[[supports]]`;
+  - a package has no `path`;
+  - a package must load after or before one that isn't in the profile or whose folder isn't there (not optional);
+  - `load_after` and `load_before` go round in a circle.
+
+  The log says why, and the order file is used as before.
 - **The Mods window** shows the mods as the profile has them, and can't change them: the note says they come from the
   profile and to change the profile (or remove it) instead. **Restart now** isn't shown.
-- **`DES_MODS` or `PS3_VFS_MODS`** given for a test run (section 6) still win over a profile.
+- **`DES_MODS` or `PS3_VFS_MODS`** given for a test run (section 6) still win over a profile. With `DES_MODS`, the Mods
+  window lists the mods in the order file's order.
+- **`DES_MODS_PROFILE` naming no file:** the log says so, and the mods folder's `soulbrandt.me3` is used if there is one.
 - **Online play** is decided from the files, as for any mod (section 3).
-- The reader takes the TOML a profile needs: comments, bare and quoted keys, basic and literal strings, booleans,
-  integers, arrays (over several lines too), inline tables, `[table]` and `[[array of tables]]`. Not multi-line
-  strings, dotted keys or dates (a profile has none).
+- The reader takes the TOML a profile needs: comments, bare, quoted and dotted keys, basic and literal strings,
+  booleans, integers, arrays (over several lines too), inline tables, `[table]` and `[[array of tables]]` (with dotted
+  names too). Not multi-line strings, floats or dates (me3's profile has none).
 
 ## 3. Mods and online play
 

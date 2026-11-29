@@ -150,9 +150,12 @@ bool gameplay_in_use();
 // PS3_VFS_MODS was set when the game started (a test run), so the order file was not read.
 bool from_environment();
 // A mod profile in me3's format (mods_profile.hpp, docs/143 section 2c): the mods folder's soulbrandt.me3, or
-// DES_MODS_PROFILE; empty when there is none. When it can be read, scan() takes its order and which mods are on in
-// place of the order file's, and the Mods window can't change them (a mod manager owns the profile).
+// DES_MODS_PROFILE; empty when there is none. When this start's apply() took it, scan() of that folder takes its
+// order and which mods are on in place of the order file's, and the Mods window can't change them (a mod manager owns
+// the profile).
 std::filesystem::path profile_file(const std::filesystem::path& modsFolder);
+// There is a profile for the mods folder, and it can be used.
+bool profile_usable(const std::filesystem::path& modsFolder);
 // The profile apply() used at this start; empty when none.
 const std::filesystem::path& profile_in_use();
 // The gameplay mods in use, by name, separated by ", ".

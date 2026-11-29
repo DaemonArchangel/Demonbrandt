@@ -944,7 +944,7 @@ void apply_mods_early() {
     if (!env_set("PS3_VFS_MODS") && !(given && *given)) {
         if (const std::filesystem::path dir = mods::folder(report::data_dir()); !dir.empty()) {
             mods::read_order(dir, &order);
-            if (!mods::profile_file(dir).empty()) order = true;   // (a mod profile names them)
+            if (mods::profile_usable(dir)) order = true;   // (a mod profile names them)
         }
         if (!order) return;   // (settings.ini's DES_MODS may name some: load_and_apply_env)
     }
