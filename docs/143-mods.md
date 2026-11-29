@@ -283,8 +283,9 @@ the game's own files in place, or changes the program. That is the server's job:
 - **Bigger mods** get more memory than a PS3 has. With any mod on, the game starts with:
   - **Up to 512 MB of video memory**, twice a PS3's, so the game's heap for textures and models is 504 MB instead
     of 248. The PC pays RAM only for what the mods fill: the runtime commits the first 256 MB up front, as on a PS3,
-    and the rest as the game uses it. It can't go higher: the command that tells the graphics chip where a fragment
-    program is keeps 29 bits of its offset, so a program placed past 512 MB draws with the wrong one.
+    and the rest as the game uses it. `DES_VRAM_MB` goes up to 1 GB, the most video memory can be. The game's
+    graphics code keeps 29 bits of an offset in two commands (a fragment program's and the index array's), and
+    setup lifts it keeping 30 (`scripts/build_spu.py`'s LIFT_PATCHES), so data past 512 MB draws as it should.
   - **A memory window twice a PS3's,** 511 MB in place of 256, where the game's heaps come from. Eight of them are
     bigger with mods: the main heap (86 to 160 MB), the graphics system's (13 to 32), Havok's (20 to 40), effects
     (9 to 20), sound (4 to 12), Lua (2.4 to 6), menus (2 to 6) and TEMP (1 to 3). That is room for heavier models,
@@ -509,7 +510,7 @@ Tested with published mods:
 | `PS3_PATCHES=<file>\|<file>` | Patch files (section 4c), given directly, the one that wins last. The mods' patch files aren't read then, and the session stays offline as with a gameplay mod. |
 | `DES_MODS_MERGE=0` | Shared files aren't merged (section 4d): the higher mod gives the whole file, and the Mods window shows them as any other shared file (no "(merged)"; the lower mod's card says it's covered). |
 | `DES_MODS_MERGE_DIR=<folder>` | The merged files go there (a test's), not in `<data folder>\mod_merged`. |
-| `DES_VRAM_MB=<256-512>` | Video memory of that size, with or without mods (256: a PS3's, to compare). |
+| `DES_VRAM_MB=<256-1024>` | Video memory of that size, with or without mods (256: a PS3's, to compare). |
 | `DES_SYSMEM_MB=<256-511>` | The game's memory window of that size, with or without mods (256: a PS3's). |
 | `DES_MODS_HEAPS=0` | The game's own heap sizes with mods on (the window, video memory and the file loader's heap still grow). The sound engine's limits stay the game's too. |
 | `DES_MODS_SOUND=0` | The sound engine's own limits with mods on (400 cues, 30 bank sets, 400 emitters at once, not twice that), and 16 kinds of character with sound. |

@@ -97,6 +97,48 @@ BI_SWITCH = {
 }
 
 
+# Instruction words changed before the lift (the lifted code only: the image in
+# local store stays the game's): image -> (image fingerprint, [ADDR=OLD:NEW]),
+# applied only to the exact image they were written for, like NATIVE_HOOKS, and
+# only where the word at ADDR is still OLD.
+LIFT_PATCHES = {
+    # HighGraphics' ring consumer (image 2) writes a fragment program's command
+    # (method 0x8E4) and the index array's (0x181C) with the video memory
+    # offset ANDed with 0x1FFFFFFF (`ilhu 0x1FFF`, `iohl 0xFFFF`), so with video
+    # memory past 512 MB (des_vram.cpp's DES_VRAM_MB) an offset past 512 MB
+    # wraps into the first 512 MB and draws with whatever is there. These five
+    # masks, the image's only ones, keep 30 bits instead (0x3FFFFFFF: 1 GB, the
+    # most video memory can be). Each register is the mask of one `and` and
+    # nothing else. With 512 MB or less an offset has no 30th bit, so nothing
+    # changes. (docs/187 stage 2f)
+    "spu_0001_at_0176C200": (0x4FBCAB40231BF72B, ["0x6258=0x410FFF8B:0x411FFF8B",
+                                                  "0xCD30=0x410FFF8A:0x411FFF8A",
+                                                  "0xD83C=0x410FFF87:0x411FFF87",
+                                                  "0xFCF0=0x410FFFAF:0x411FFFAF",
+                                                  "0x118A8=0x410FFFB5:0x411FFFB5"]),
+}
+
+
+def patched_elf(b, patches):
+    """A copy of SPU ELF bytes `b` with each ADDR=OLD:NEW word changed, the
+    address found through the program headers; None when a word isn't OLD."""
+    phoff, phsize, phnum = be32(b, 0x1C), be16(b, 0x2A), be16(b, 0x2C)
+    out = bytearray(b)
+    for p in patches:
+        addr, words = p.split("=")
+        old, new = (int(w, 0) for w in words.split(":"))
+        addr = int(addr, 0)
+        at = None
+        for i in range(phnum):
+            h = phoff + i * phsize
+            if be32(b, h) == 1 and be32(b, h + 8) <= addr < be32(b, h + 8) + be32(b, h + 16):
+                at = be32(b, h + 4) + addr - be32(b, h + 8)
+        if at is None or be32(b, at) != old:
+            return None
+        out[at:at + 4] = new.to_bytes(4, "big")
+    return bytes(out)
+
+
 # Every image is lifted with spu_lifter.py --regions: the functions between two
 # call targets become one C body, so a direct branch among them is a goto rather
 # than a trampoline hop. Same entries and semantics; much less per-branch overhead.
@@ -278,13 +320,23 @@ def main(argv=None):
                     print(f"  {img}: fingerprint 0x{imgs[-1][1]:016X} is not the one its "
                           f"native blocks were written for; lifting without them")
                     blocks = []
+            src = f
+            if img in LIFT_PATCHES:
+                want, patches = LIFT_PATCHES[img]
+                pb = patched_elf(b, patches) if want == imgs[-1][1] else None
+                if pb is None:
+                    print(f"  {img}: fingerprint 0x{imgs[-1][1]:016X} is not the one its "
+                          f"patches were written for; lifting without them")
+                else:
+                    src = os.path.join(out, img + ".patched.elf")
+                    open(src, "wb").write(pb)
             if img in BI_SWITCH:
                 want, tables = BI_SWITCH[img]
                 if want != imgs[-1][1]:
                     print(f"  {img}: fingerprint 0x{imgs[-1][1]:016X} is not the one its "
                           f"jump tables were written for; lifting without them")
                     tables = []
-            tasks.append((img, py + [lifter, "--auto-functions", f,
+            tasks.append((img, py + [lifter, "--auto-functions", src,
                                 "--symbol-prefix", img + "_", "-o", out] +
                                ["--regions"] +
                                [x for h in hooks for x in ("--native-hook", h)] +
