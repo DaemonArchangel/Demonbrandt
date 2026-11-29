@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -45,6 +46,18 @@ fs::path g_root;
 void write(const fs::path& file, const std::string& text = "x") {
     fs::create_directories(file.parent_path());
     std::ofstream(file, std::ios::binary) << text;
+}
+
+std::string read_text(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+// apply() as at the next start: PS3_VFS_MODS is the last apply's, which apply would take as given by hand (a test
+// run's), and not read the profile.
+void next_start(const fs::path& dataDir) {
+    ps3_setenv("PS3_VFS_MODS", "");
+    apply(dataDir);
 }
 
 std::string env(const char* name) {
@@ -842,13 +855,63 @@ x.y = 1
         // The allowed file changed: its sum is another, so it must be allowed again. (No reset of DES_PLUGINS in
         // between: apply knows the last one's value is its own, not one given by hand.)
         write(t / "plugins" / "yes.dll", "plugin one, changed");
-        apply(t);
+        next_start(t);
         const std::string second = env("DES_PLUGINS");
         const bool online = !gameplay_in_use();
         return all({expect(first == utf8(t / "plugins" / "yes.dll"), "DES_PLUGINS " + first),
                     expect(offline, "with the plugin: " + gameplay_names()),
                     expect(second.empty(), "after a change: DES_PLUGINS " + second),
                     expect(online, "after a change, still gameplay: " + gameplay_names())});
+    });
+    run("plugin_allow", [](const fs::path& t) {
+        // The Mods screens' Allow and Stop allowing (allow_plugin, disallow_plugin) on the allowed list, and what
+        // plugins() says of each plugin: not allowed, allowed, loaded, changed since it was allowed, not there.
+        write(t / "mods" / "A" / "menu" / "m.tpf");
+        write(t / "plugins" / "one.dll", "plugin one");
+        write(t / "plugins" / "two.dll", "plugin two");
+        write(t / "plugins_allowed.txt", "# mine\r\nffff other.dll\r\n");   // (a list written on Windows, by hand)
+        write(t / "mods" / "soulbrandt.me3",
+              "profileVersion = \"v1\"\n[[packages]]\npath = 'A'\n[[natives]]\npath = '" + utf8(t / "plugins" / "one.dll") +
+                  "'\n[[natives]]\npath = '" + utf8(t / "plugins" / "two.dll") + "'\n[[natives]]\npath = '" +
+                  utf8(t / "plugins" / "gone.dll") + "'\n");
+        apply(t);
+        std::vector<Plugin> p = plugins(t);
+        const bool start = p.size() == 3 && p[0].there && p[0].consent == Consent::NotAllowed && !p[0].loaded &&
+                           p[1].consent == Consent::NotAllowed && !p[2].there && env("DES_PLUGINS").empty();
+        const std::string allowed = p.size() == 3 ? allow_plugin(t, p[0]) : "no plugins";
+        const std::string gone = p.size() == 3 ? allow_plugin(t, p[2]) : "";
+        p = plugins(t);
+        const bool afterAllow = p.size() == 3 && p[0].consent == Consent::Allowed && !p[0].loaded &&
+                                p[1].consent == Consent::NotAllowed;
+        // The next start loads it; the list keeps the player's own lines
+        next_start(t);
+        p = plugins(t);
+        const bool loaded = p.size() == 3 && p[0].loaded && env("DES_PLUGINS") == utf8(t / "plugins" / "one.dll");
+        const std::string list = read_text(t / "plugins_allowed.txt");
+        const bool kept = list.find("# mine") != std::string::npos && list.find("ffff other.dll") != std::string::npos;
+        // Changed since it was allowed: Changed; allowing it again leaves one line for it
+        write(t / "plugins" / "one.dll", "plugin one, updated");
+        p = plugins(t);
+        const bool changed = p.size() == 3 && p[0].consent == Consent::Changed;
+        const std::string again = p.size() == 3 ? allow_plugin(t, p[0]) : "no plugins";
+        const std::string list2 = read_text(t / "plugins_allowed.txt");
+        const bool oneLine = list2.find(" one.dll") == list2.rfind(" one.dll");
+        // Stop allowing: its line goes, the others stay; the next start doesn't load it
+        p = plugins(t);
+        const std::string stopped = p.size() == 3 ? disallow_plugin(t, p[0]) : "no plugins";
+        p = plugins(t);
+        const bool afterStop = p.size() == 3 && p[0].consent == Consent::NotAllowed;
+        next_start(t);
+        const bool notLoaded = env("DES_PLUGINS").empty();
+        const bool kept2 = read_text(t / "plugins_allowed.txt").find("ffff other.dll") != std::string::npos;
+        return all({expect(start, "at the start"), expect(allowed.empty(), "allow: " + allowed),
+                    expect(!gone.empty(), "a plugin that isn't there was allowed"), expect(afterAllow, "after Allow"),
+                    expect(loaded, "the next start: DES_PLUGINS " + env("DES_PLUGINS")),
+                    expect(kept, "the player's lines: " + list), expect(changed, "changed"),
+                    expect(again.empty(), "allow again: " + again), expect(oneLine, "two lines: " + list2),
+                    expect(stopped.empty(), "stop: " + stopped), expect(afterStop, "after Stop allowing"),
+                    expect(notLoaded, "after Stop allowing, DES_PLUGINS " + env("DES_PLUGINS")),
+                    expect(kept2, "after Stop allowing, the player's lines")});
     });
     run("plugins_given", [](const fs::path& t) {
         // DES_PLUGINS set by hand (a test, a developer): loaded without the allowed list, so offline as well
