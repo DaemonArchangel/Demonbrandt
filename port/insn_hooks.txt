@@ -405,3 +405,11 @@
 0x0034E588=des_area_hook   # cmplwi r11,5 in func_0034E338: the NPC talk scripts only for worlds 1 to 6
 0x005157F8=des_area_hook   # cmplwi r31,8 in func_00515728: the effects bank only for worlds up to 8
 0x00515810=des_area_hook   # and r9,r0,r9 in func_00515728: and only for the worlds in the mask 0x17E
+
+# des_limit_hook (port/des_limits.cpp): the game's fixed limits, named when a mod fills one (docs/184 stage 1a). Each
+# only reads registers after its instruction; the game does what it did.
+0x002BE174=des_limit_hook   # li r31,-1 in func_002BE008: none of the 64 character type slots is free (r28 the type)
+0x003DF134=des_limit_hook   # cmplwi r0,8998 in func_003DF118: a character sound bank's ID past 8999 (r3 the ID)
+0x003DF2DC=des_limit_hook   # cmpwi r27,0 in func_003DF118: none of the 16 sound bank slots is free (r31 the ID)
+0x005E3CCC=des_limit_hook   # cmpwi r0,511 in func_005E3CA0: the 512 point lights are in use (r0 the count)
+0x005E3EB4=des_limit_hook   # cmpwi r0,511 in func_005E3E88: the same pool, the other kind of light

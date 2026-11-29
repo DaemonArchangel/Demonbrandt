@@ -4,6 +4,7 @@
 #include "../../des_seamless.h"
 
 #include "input.hpp"
+#include "mods_merge.hpp"
 #include "prompts.hpp"
 #include "report.hpp"
 #include "settings.hpp"
@@ -97,6 +98,16 @@ void ModsState::refresh_overlaps() {
     for (const mods::Mod& m : all)
         if (m.usable() && m.enabled) on.push_back(m);
     overlaps = on.size() > 1 ? mods::overlaps(on) : std::vector<mods::Overlap>{};
+    // Values two of them change in a file merged at the last start (mods_merge.cpp): the higher one's are used.
+    if (on.size() > 1)
+        for (const mods_merge::Pair& p : mods_merge::last_clashes()) {
+            const auto is_on = [&](const std::string& name) {
+                return std::any_of(on.begin(), on.end(), [&](const mods::Mod& m) { return m.name == name; });
+            };
+            const bool listed = std::any_of(overlaps.begin(), overlaps.end(),
+                                            [&](const mods::Overlap& o) { return o.covered == p.lost; });
+            if (is_on(p.lost) && is_on(p.kept) && !listed) overlaps.push_back({p.lost, p.kept, p.values});
+        }
     generation++;
     sListedOn.clear();  // (every change comes here: what the F1 menu's closing compares)
     for (const mods::Mod& m : on) sListedOn.push_back(m.name);

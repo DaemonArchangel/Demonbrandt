@@ -189,6 +189,7 @@ DES_REGION_ADDR(0x002A6C60, 0x002A7A38)  /* return address in 0x002A6AA8 */
 DES_REGION_ADDR(0x002A6C70, 0x002A7A48)  /* return address in 0x002A6AA8 */
 DES_REGION_ADDR(0x002A6CA8, 0x002A7A80)  /* return address in 0x002A6AA8 */
 DES_REGION_ADDR(0x002B2984, 0x002B375C)  /* hook des_coop_hook: a corpse's drop add after lwz r9,0x8C(r9) (a friend gets drops too) */
+DES_REGION_ADDR(0x002BE174, 0x002BEF4C)  /* hook des_limit_hook: li r31,-1, no character type slot */
 DES_REGION_ADDR(0x002C2848, 0x002C3620)  /* hook des_coop_hook: the constructor of an NPC with a model of its own, the look a visitor's game gives it (a friend keeps the one a body's game gives) */
 DES_REGION_ADDR(0x002C32D8, 0x002C40B0)  /* hook des_coop_hook: the same in its twin */
 DES_REGION_ADDR(0x002C9600, 0x002CA3D8)  /* hook des_coop_hook: message 0x26's read (an area character's place, from the host), held after a load */
@@ -244,6 +245,8 @@ DES_REGION_ADDR(0x003A5EA0, 0x003A6C68)  /* hook des_net_replay */
 DES_REGION_ADDR(0x003D42BC, 0x003D509C)  /* hook des_twist_rate */
 DES_REGION_ADDR(0x003DBA18, 0x003DC7F8)  /* call */
 DES_REGION_ADDR(0x003DBBB0, 0x003DC990)  /* call */
+DES_REGION_ADDR(0x003DF134, 0x003DFF14)  /* hook des_limit_hook: cmplwi r0,8998, a sound bank ID */
+DES_REGION_ADDR(0x003DF2DC, 0x003E00BC)  /* hook des_limit_hook: cmpwi r27,0, no sound bank slot */
 DES_REGION_ADDR(0x003E2DF0, 0x003E3BD0)  /* hook des_sun_gate */
 DES_REGION_ADDR(0x003E6330, 0x003E7110)  /* hook des_sun_gate */
 DES_REGION_ADDR(0x003E6518, 0x003E72F8)  /* hook des_sun_gate */
@@ -309,6 +312,8 @@ DES_REGION_ADDR(0x0059E3A8, 0x0059F198)  /* call */
 DES_REGION_ADDR(0x005A5920, 0x005A6710)  /* call */
 DES_REGION_ADDR(0x005C2810, 0x005C3600)  /* call */
 DES_REGION_ADDR(0x005C2848, 0x005C3638)  /* call */
+DES_REGION_ADDR(0x005E3CCC, 0x005E4914)  /* hook des_limit_hook: cmpwi r0,511, point lights */
+DES_REGION_ADDR(0x005E3EB4, 0x005E4AFC)  /* hook des_limit_hook: cmpwi r0,511, point lights */
 DES_REGION_ADDR(0x005F7254, 0x005F7E9C)  /* hook des_cut_cam */
 DES_REGION_ADDR(0x005F72EC, 0x005F7F34)  /* hook des_cut_cam */
 DES_REGION_ADDR(0x005F7394, 0x005F7FDC)  /* hook des_cut_cam */
@@ -445,6 +450,9 @@ DES_REGION_ADDR(0x013B7CCC, 0x013B9744)  /* hook des_fx_state */
 DES_REGION_ADDR(0x01610188, 0x01611C00)  /* hook + call des_luaheap: a new Lua state (second TOC) */
 DES_REGION_ADDR(0x0167AC58, 0x0167C6D0)  /* hook ds_free */
 DES_REGION_ADDR(0x0167AC88, 0x0167C700)  /* hook ds_malloc */
+DES_REGION_ADDR(0x016DB456, 0x016DD526)  /* data des_mods_sound: CueMaxNum's value */
+DES_REGION_ADDR(0x016DB46B, 0x016DD53B)  /* data des_mods_sound: BankSetMaxNum's value */
+DES_REGION_ADDR(0x016DB491, 0x016DD561)  /* data des_mods_sound: EmitterMaxNum's value */
 DES_REGION_ADDR(0x016EBB98, 0x016EDC68)  /* data kNoName */
 DES_REGION_ADDR(0x01705B38, 0x01707C38)  /* data: the debug menu's root text */
 DES_REGION_ADDR(0x0185A8B8, 0x0185A8B8)  /* data kEquipVt */
