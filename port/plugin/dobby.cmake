@@ -2,9 +2,11 @@
 # commit, as a static library: dobby_static. Sets DES_PLUGINS_HOOKS to ON where it builds (Windows and Linux, x86-64),
 # else OFF (des_plugins.cpp then loads no plugins).
 #
-# On Windows its own Windows files predate the rest of it and don't compile, and its assembly (DobbyInstrument's
-# closure trampolines) is GAS, which clang-cl doesn't assemble: dobby_windows/ has this project's versions of the
-# three files and stubs for the trampolines, which DobbyHook never calls (tested: hook, call, unhook on Windows x64).
+# Its assembly (DobbyInstrument's closure trampolines) is not built: it is GAS, which clang-cl doesn't assemble, and
+# its CMake assembles every architecture's files, so an x86-64 Linux build fails on the arm64 ones.
+# dobby_closure_stubs.cc stands in for them; DobbyHook never calls them. On Windows its own Windows files predate the
+# rest of it and don't compile: dobby_windows/ has this project's versions of the three files (tested: hook, call,
+# unhook on Windows x64).
 # Its symbol resolver is off: plugins find functions through the lift's table, and it carries Apple's headers.
 include(FetchContent)
 
@@ -23,11 +25,17 @@ if((WIN32 OR (UNIX AND NOT APPLE)) AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_SYS
     endif()
     # (on Windows its shared and static libraries would both be dobby.lib)
     set_target_properties(dobby_static PROPERTIES OUTPUT_NAME dobby_static POSITION_INDEPENDENT_CODE ON)
+    get_target_property(_dobby_src dobby_static SOURCES)
+    foreach(_f IN LISTS _dobby_src)
+        if(_f MATCHES "[.](asm|S|s)$")
+            set_source_files_properties(${_f} TARGET_DIRECTORY dobby_static PROPERTIES HEADER_FILE_ONLY ON)
+        endif()
+    endforeach()
+    target_sources(dobby_static PRIVATE "${CMAKE_CURRENT_LIST_DIR}/dobby_closure_stubs.cc")
     if(WIN32)
         set(_dw "${CMAKE_CURRENT_LIST_DIR}/dobby_windows")
-        get_target_property(_dobby_src dobby_static SOURCES)
         foreach(_f IN LISTS _dobby_src)
-            if(_f MATCHES "[.](asm|S|s)$" OR _f MATCHES "(platform-windows|code-patch-tool-windows|Windows/ProcessRuntime)[.]cc$")
+            if(_f MATCHES "(platform-windows|code-patch-tool-windows|Windows/ProcessRuntime)[.]cc$")
                 set_source_files_properties(${_f} TARGET_DIRECTORY dobby_static PROPERTIES HEADER_FILE_ONLY ON)
             endif()
             if(_f MATCHES "logging[.]cc$")
@@ -36,7 +44,7 @@ if((WIN32 OR (UNIX AND NOT APPLE)) AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_SYS
             endif()
         endforeach()
         target_sources(dobby_static PRIVATE "${_dw}/platform-windows.cc" "${_dw}/code-patch-tool-windows.cc"
-            "${_dw}/ProcessRuntime.cc" "${_dw}/closure_stubs.cc")
+            "${_dw}/ProcessRuntime.cc")
         target_link_libraries(dobby_static PRIVATE psapi)
         target_compile_options(dobby_static PRIVATE -Wno-everything)
     else()

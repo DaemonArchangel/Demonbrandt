@@ -453,7 +453,8 @@ program, so **it loads only after the player allows that file**.
   - Windows and Linux on x86-64 only for now (the build turns Dobby off elsewhere, macOS included): there
     `DES_PLUGINS` is logged and nothing loads.
 - **Dobby on Windows:** its own Windows files don't compile at the pinned commit, and its assembly (only for
-  `DobbyInstrument`, which the interface doesn't offer) is in a syntax clang-cl doesn't take.
+  `DobbyInstrument`, which the interface doesn't offer) isn't built on any system: clang-cl doesn't take its syntax,
+  and its CMake would assemble the arm64 files on x86-64 Linux too.
   `port/plugin/dobby_windows/` has this project's versions of the three files, built in their place
   (`port/plugin/dobby.cmake`).
   Its licence (Apache 2.0) and TinySTL's go in the release's `licenses/dobby`.

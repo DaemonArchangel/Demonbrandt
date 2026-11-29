@@ -329,9 +329,9 @@
   "/version:0.0",
   "/machine:x64",
   "/MAP:des_game.map",
+  "/OPT:NOICF",
   "/NODEFAULTLIB",
   "/NOENTRY",
-  "/OPT:NOICF",
   "/MANIFEST:NO",
   "{gen}/game_libc_kernel32.lib"
  ],
