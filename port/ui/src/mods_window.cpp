@@ -128,7 +128,7 @@ private:
                   "<mod-check><icon class=\"" + std::string(on ? "check-box" : "check-box-blank") +
                   "\"/></mod-check><mod-text><mod-name>" + escape(m.name) + "</mod-name>";
             if (m.kind == mods::Kind::Gameplay) {
-                rml += "<mod-line class=\"gameplay\"><icon class=\"warning\"/>" + escape(mods_gameplay_line()) +
+                rml += "<mod-line class=\"gameplay\"><icon class=\"warning\"/>" + escape(mods_gameplay_line(m)) +
                        "</mod-line>";
             } else {
                 rml += "<mod-line>Changes how the game looks or sounds.</mod-line>";

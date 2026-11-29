@@ -59,6 +59,8 @@ struct Mod {
                                         // holds a whole file at once: a .dcx file's unpacked size, another's own
     std::string largestLoadFile;        // that file (below root, '/')
     bool loose = false;                 // it has no game folders (problem says so); plan() may find where its files go
+    std::vector<std::string> patches;   // its patch files (patch_file), UTF-8 paths: changes to the program's data,
+                                        // made at start (ps3recomp ppu_patch.h, PS3_PATCHES)
     std::vector<Move> moves;            // plan(): where each loose file goes, from the game's own files; place()
                                         // moves them
     bool enabled = false;               // "on" in the order file (or named in a test's DES_MODS)
@@ -106,6 +108,10 @@ std::vector<Mod> scan(const std::filesystem::path& modsFolder, const std::string
 // how the game plays. Textures, models, text, sound, movies, effects, menus and lighting do not; the game's parameters,
 // maps' layouts and collision, characters, objects, scripts and anything the list does not know do.
 bool gameplay_file(const std::string& rel);
+
+// A patch file for the program, in RPCS3's format (docs/143 section 4c): "patch.yml", or a name ending in
+// "_patch.yml", at the top of the mod's folder or beside its game folders. True for such a file's name, any case.
+bool patch_file(const std::string& name);
 
 // Whether the game could ever open a mod's file (below its root, '/'). The runtime gives the game a mod's file only
 // when the game opens that path, so a file at a path the game never opens changes nothing, whatever it holds. No: a
@@ -166,12 +172,14 @@ std::vector<Overlap> overlaps(const std::vector<Mod>& mods);
 
 // At start, before the network knobs: the enabled mods become PS3_VFS_MODS, in their order, unless the environment
 // set it (a test run: its folders are then read as mods are). The order file says which are on, or `enabledList` (a
-// DES_MODS given in the environment) when there is one. Logs what is on.
+// DES_MODS given in the environment) when there is one. Their patch files become PS3_PATCHES, the lowest mod's first
+// (the runtime applies them in order, so the higher mod's patch wins), unless it was set by hand. Logs what is on.
 void apply(const std::filesystem::path& dataDir, const std::optional<std::string>& enabledList = std::nullopt);
 
 // This session's mods, as apply found them, in their order.
 const std::vector<Mod>& in_use();
-// A gameplay mod is in use: this session stays offline.
+// A gameplay mod is in use, or PS3_PATCHES was set by hand (its patches can change anything): this session stays
+// offline.
 bool gameplay_in_use();
 // PS3_VFS_MODS was set when the game started (a test run), so the order file was not read.
 bool from_environment();
@@ -187,7 +195,7 @@ const std::filesystem::path& profile_in_use();
 // The native plugins the profile in use lists and has on ([[natives]]), in its order; empty with no profile. The
 // plugin loader (des_plugins.cpp) loads those the player allowed.
 std::vector<std::filesystem::path> natives_in_use();
-// The gameplay mods in use, by name, separated by ", ".
+// The gameplay mods in use, by name, separated by ", ", and "PS3_PATCHES" when it was set by hand.
 std::string gameplay_names();
 // One line for reports: "none", or "2: Texture Pack (look, 120 files), Rebalance (gameplay, 3 files)".
 std::string summary();

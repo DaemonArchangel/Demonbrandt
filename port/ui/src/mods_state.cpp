@@ -43,7 +43,9 @@ std::vector<std::string> mods_good_to_know() {
     };
 }
 
-std::string mods_gameplay_line() {
+std::string mods_gameplay_line(const mods::Mod& m) {
+    if (!m.patches.empty())   // (docs/143 section 4c: which of them apply is known only once the game starts)
+        return "Has patches for the game's program. Online play is off while it's on (seamless co-op still works).";
     return "Changes how the game plays. Online play is off while it's on (seamless co-op still works).";
 }
 

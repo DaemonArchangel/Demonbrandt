@@ -275,7 +275,8 @@ the game's own files in place, or changes the program. That is the server's job:
 
 - **Mods for the PS3 game or for RPCS3 that replace the game's files** work as they are: textures, fonts, text, models,
   parameters.
-- **Mods that change the game's program** don't: an `EBOOT.BIN`, or RPCS3 patches (`patch.yml`).
+- **Mods that change the game's program:** an `EBOOT.BIN` doesn't work. RPCS3 patches (`patch.yml`) work when
+  they change only the program's data (section 4c).
 - **Script mods** (`.luabnd.dcx.sdat` and the talk scripts): a plain script file works. A published mod's
   replacement for the tutorial's script loaded and the level ran as usual. A script locked again for the PS3
   can't be read (section 1).
@@ -349,6 +350,35 @@ beside where the game's would be, for example `movie/ds_title.webm` for the one 
   when the file can't be played, the game's movie plays, and the log says why.
 
 The log has `[cellSail] ... in its place` and a `[sail_movie]` line with the file's size and the size it is shown at.
+
+## 4c. Program patches
+
+A mod can carry patches for the game's program in RPCS3's format: a `patch.yml`, or a file whose name ends in
+`_patch.yml` (`imported_patch.yml`, `BLUS30443_patch.yml`). It goes at the top of the mod's folder or beside its game
+folders. A mod can be only a patch file. A mod of loose files (section 1) can have one too: **Fix it** puts the
+loose files in place and leaves the patch file where it is.
+
+- **When they apply:** at start, before the game runs, for the disc the patch was made for. As in RPCS3, each patch
+  names its program by a hash, and its game by the disc's title ID and version (`Games:`, such as
+  `BLUS30443: [ 01.00 ]`, or `All`). A patch for another disc, or one that names no game, is left alone, and the log
+  says why.
+- **Which ones:** every patch for the disc. In RPCS3 the player turns each patch on in its patch manager; here a mod
+  that is on turns on all of its patches. Patches with the same `Group:` are alternatives, such as two aspect ratios:
+  only one applies, the first in the file (one made for the disc's own version comes before one for `All`
+  versions). The log names the others.
+- **What applies:** a patch that changes only the program's data (numbers, text, tables). A patch that changes its
+  code doesn't, because this PC version's program was translated from the original code once, at setup. The same
+  goes for the programs the game runs on the PS3's other processors (the SPUs), which sit among the program's data.
+  The log says so for each patch: `[patch] ... not applied: it changes the program's code at ...`.
+- **Patches the port already does:** a patch that writes where the port's own code reads or changes the program is
+  not applied either. RPCS3's aspect ratio patch is one: Settings > Display > Aspect ratio does the same.
+- **Gameplay:** a mod with a patch file counts as a gameplay mod (section 3), since a patch can change anything. That
+  holds even when none of its patches turns out to apply, because that is only known once the game starts. The card
+  says "Has patches for the game's program". `PS3_PATCHES` set by hand (section 6) counts as a gameplay mod too.
+- **Several mods:** every patch file of every mod that is on is read. Where two mods' patches write the same bytes,
+  or both have a patch in the same group, the higher mod's is used, as with files.
+
+The log has a `[patch]` line for each patch: applied, with its number of writes, or not, and why.
 
 ## 4e. Textures bigger than the disc's
 
@@ -439,6 +469,12 @@ Tested with published mods:
   decide its size (`port/des_vram.cpp`, from `ps3_title_launch` through `settings.cpp`'s `apply_mods_early`). The
   one exception is a settings.ini from before the order file: its `DES_MODS` moves to the order file in
   `load_and_apply_env`, and that first start keeps a PS3's sizes.
+- **Patch files** (section 4c): the mods' patch files become `PS3_PATCHES`, the lowest mod's first, because the
+  runtime (ps3recomp `runtime/patch/ppu_patch.cpp`, its `docs/PATCHES.md`) applies them in that order and a later
+  file wins. The boot reads the game's `PARAM.SFO` first, for the title ID and version the patches' `Games:` name.
+  The port's guard (`port/des_region.cpp`) refuses writes over what the port's own code reads or changes: each
+  address in `port/regions/` (four bytes, or a known wider span), and the TOC slot the port reads the param tables
+  through.
 - **Memory** (`port/des_vram.cpp`): with mods on, ps3recomp's `PS3_LOCAL_MB` makes RSX local memory 512 MB and its
   `PS3_SYSMEM_MB` the memory window 511 MB (from 0x30100000). Instruction hooks give the game's video memory heap
   local memory's size less 8 MB, eight of its other heaps their bigger sizes, and the file loader's heap (CORERES)
@@ -470,6 +506,7 @@ Tested with published mods:
 | `PS3_FSLOG=1` | Logs every file the game opens, to see what a mod would need to replace. |
 | `DES_MODS_SPLIT=0` | Mod textures go to the game as they are, full size (section 4e). |
 | `DES_MODS_SPLIT_DIR=<folder>` | The smaller textures and the store go there (a test's), not in `<data folder>\mod_textures`. |
+| `PS3_PATCHES=<file>\|<file>` | Patch files (section 4c), given directly, the one that wins last. The mods' patch files aren't read then, and the session stays offline as with a gameplay mod. |
 | `DES_MODS_MERGE=0` | Shared files aren't merged (section 4d): the higher mod gives the whole file, and the Mods window shows them as any other shared file (no "(merged)"; the lower mod's card says it's covered). |
 | `DES_MODS_MERGE_DIR=<folder>` | The merged files go there (a test's), not in `<data folder>\mod_merged`. |
 | `DES_VRAM_MB=<256-512>` | Video memory of that size, with or without mods (256: a PS3's, to compare). |
@@ -487,9 +524,11 @@ Tested with published mods:
 found, the unusable cases and their reasons (locked files among them), every reason's card text and advice, loose
 files planned and put in place (against a made-up game folder), the order file (read with a byte order mark, CRLF,
 comments, unknown lines and missing folders; written over itself; `DES_MODS` taken over once), shared files and which
-mod covers which (merged param files not counted), `PS3_VFS_MODS` in the order file's order, and mod profiles (read,
+mod covers which (merged param files not counted), `PS3_VFS_MODS` in the order file's order, mod profiles (read,
 ordered by `load_after` and `load_before`, the cases that can't be used, packages elsewhere and missing, and a list
-given for a test winning).
+given for a test winning), and patch files (a mod of only a patch file, one beside game folders, one beside loose
+files, `PS3_PATCHES` in the mods' order and given by hand). ps3recomp's `runtime/patch/tests/test_ppu_patch.cpp`
+checks reading and applying them.
 `port/ui/tests/mods_merge_check.cpp` (CI, Windows and Linux) merges made-up files from made-up mods: param values in
 different places, the same value, rows added, removed and renamed, other entries and other layouts taken whole, an
 EDGE DCX written back as DFLT, rows with the same ID; texts by ID; an equipment piece's parts, and the cases taken
