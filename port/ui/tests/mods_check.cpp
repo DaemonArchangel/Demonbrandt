@@ -239,11 +239,21 @@ int main() {
     run("locked", [](const fs::path& t) {   // (an NPD container, as the game's .sdat files are; a plain one is fine)
         write(t / "A" / "script" / "m01.luabnd.dcx.sdat", std::string("NPD\0\0\0\0\3", 8));
         write(t / "B" / "script" / "m01.luabnd.dcx.sdat", std::string("DCX\0\0\1\0\0", 8));
-        const Mod a = read(t / "A"), b = read(t / "B");
+        // C and D: a whole NPD header (the plaintext's size, 5, big-endian at 0x88) and a plain copy beside it, of
+        // that size (C: the runtime gives the game the copy) or another (D: still locked).
+        std::string npd(0x90, '\0');
+        npd[0] = 'N', npd[1] = 'P', npd[2] = 'D', npd[0x8F] = 5;
+        write(t / "C" / "script" / "m01.luabnd.dcx.sdat", npd);
+        write(t / "C" / "script" / "m01.luabnd.dcx", std::string("DCX\0a", 5));
+        write(t / "D" / "script" / "m01.luabnd.dcx.sdat", npd);
+        write(t / "D" / "script" / "m01.luabnd.dcx", std::string("DCX\0ab", 6));
+        const Mod a = read(t / "A"), b = read(t / "B"), c = read(t / "C"), d = read(t / "D");
         return all({expect(a.why == Problem::Locked && a.problem.find("locked") != std::string::npos,
                         "A: " + a.problem),
             expect(a.locked == std::vector<std::string>{"script/m01.luabnd.dcx.sdat"}, "A locked " + join(a.locked, ",")),
-            expect(b.usable() && b.locked.empty(), "B: " + b.problem)});
+            expect(b.usable() && b.locked.empty(), "B: " + b.problem),
+            expect(c.usable() && c.locked.empty(), "C: " + c.problem),
+            expect(d.why == Problem::Locked, "D: " + d.problem)});
     });
 
     run("problem_words", [](const fs::path&) {
