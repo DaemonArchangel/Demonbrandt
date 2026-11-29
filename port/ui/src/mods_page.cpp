@@ -195,8 +195,8 @@ void ModsPage::render() {
 void ModsPage::render_summary() {
     std::string rml = "<summary-line>" + escape(mState.summary_line()) + "</summary-line>";
     if (ModsState::fixed())
-        rml += "<summary-note class=\"info\"><icon class=\"info\"/>This run's mods were set when the game "
-               "started, so they can't be changed here.</summary-note>";
+        rml += "<summary-note class=\"info\"><icon class=\"info\"/>" + escape(ModsState::fixed_note()) +
+               "</summary-note>";
     else if (mState.restart_needed())
         rml += "<summary-note class=\"warning\"><icon class=\"restart\"/>Restart the game to use your changes."
                "</summary-note>";

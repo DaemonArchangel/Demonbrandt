@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <system_error>
 #include <utility>
 
 namespace ui {
@@ -57,7 +58,19 @@ std::string mods_gameplay_note(bool* offline) {
 }
 
 bool ModsState::fixed() {
-    return settings::pinned("DES_MODS") || mods::from_environment();
+    return settings::pinned("DES_MODS") || mods::from_environment() || !mods::profile_in_use().empty();
+}
+
+std::string ModsState::fixed_note() {
+    if (const std::filesystem::path& p = mods::profile_in_use(); !p.empty() && !settings::pinned("DES_MODS") &&
+                                                                   !mods::from_environment()) {
+        std::error_code ec;
+        const bool inFolder = std::filesystem::equivalent(p.parent_path(), mods::folder(report::data_dir()), ec);
+        return "These mods and their order come from the mod profile " +
+               mods::utf8(p.filename()) + (inFolder ? " in the mods folder" : " (DES_MODS_PROFILE)") +
+               ", so they can't be changed here. Change the profile, or remove it to use this list.";
+    }
+    return "This run's mods were set when the game started, so they can't be changed here.";
 }
 
 bool ModsState::waiting(std::string* on) {

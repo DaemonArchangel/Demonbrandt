@@ -6,6 +6,7 @@
 // and "mods_check: N passed, M failed"; exit 1 on a failure. The same on every platform (CI runs it on Windows and
 // Linux, host.yml). Built on demand: cmake --build <build> --target mods_check.
 #include "mods.hpp"
+#include "mods_profile.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -59,6 +60,7 @@ void run(const char* name, const std::function<std::string(const fs::path&)>& bo
     ps3_setenv("PS3_VFS_MODS", "");
     ps3_setenv("DES_MODS_DIR", "");
     ps3_setenv("PS3_VFS_ROOT", "");
+    ps3_setenv("DES_MODS_PROFILE", "");
     std::string problem;
     try {
         problem = body(dir);
@@ -531,6 +533,109 @@ int main() {
             expect(env("PS3_VFS_MODS") == utf8(t / "x"), "PS3_VFS_MODS changed: " + env("PS3_VFS_MODS")),
             expect(in_use().size() == 1 && in_use()[0].name == "x", "in use"),
             expect(gameplay_in_use(), "not gameplay")});
+    });
+
+    // ---- A mod profile (mods_profile.hpp, docs/143 section 2c) ----
+    run("profile_parse", [](const fs::path& t) {
+        namespace mp = ui::mods_profile;
+        const mp::Profile p = mp::parse(R"(# a profile a mod manager wrote
+profileVersion = "v1"
+savefile = "x.sl2"
+[[supports]]
+game = "DemonsSouls"
+since = "0.2.1"
+
+[[packages]]
+id = "a"
+path = 'A'
+[[packages]]
+id = "b"
+path = "sub/B"   # (a basic string)
+enabled = false
+load_after = [ { id = "a", optional = false },
+               "c" ]
+[[packages]]
+id = "c"
+path = 'C'
+load_before = [{ id = "a" }, { id = "gone", optional = true }]
+
+[[natives]]
+path = 'n/plugin.dll'
+[[natives]]
+path = 'n/off.dll'
+enabled = false
+)", t);
+        // me3's load order: c (before a), a, b (after both); Soulbrandt's is that reversed.
+        const bool order = p.packages.size() == 3 && p.packages[0].id == "b" && p.packages[1].id == "a" &&
+                           p.packages[2].id == "c";
+        return all({expect(p.problem.empty(), "problem: " + p.problem), expect(order, "order wrong"),
+            expect(order && p.packages[1].path == t / "A", "a's path " + (order ? utf8(p.packages[1].path) : "")),
+            expect(order && p.packages[0].path == t / "sub/B" && !p.packages[0].enabled, "b's path or enabled"),
+            expect(order && p.packages[2].enabled, "c not on"),
+            expect(p.natives.size() == 2 && p.natives[0].enabled && !p.natives[1].enabled &&
+                       p.natives[0].path == t / "n/plugin.dll", "natives"),
+            expect(p.notes.size() == 1 && p.notes[0].find("savefile") == 0, "notes")});
+    });
+    run("profile_problems", [](const fs::path& t) {
+        namespace mp = ui::mods_profile;
+        auto problem = [&](const char* text) { return mp::parse(text, t).problem; };
+        const std::string none = problem("profileVersion = \"v1\"\n");
+        const std::string noVersion = problem("[[packages]]\npath = 'A'\n");
+        const std::string other = problem("profileVersion = \"v1\"\n[[supports]]\ngame = \"eldenring\"\n");
+        const std::string circle = problem("profileVersion = \"v1\"\n[[packages]]\nid = \"a\"\npath = 'A'\n"
+                                           "load_after = [\"b\"]\n[[packages]]\nid = \"b\"\npath = 'B'\n"
+                                           "load_after = [\"a\"]\n");
+        const std::string missing = problem("profileVersion = \"v1\"\n[[packages]]\npath = 'A'\n"
+                                            "load_after = [{ id = \"gone\" }]\n");
+        const std::string noPath = problem("profileVersion = \"v1\"\n[[packages]]\nid = \"a\"\n");
+        const std::string bad = problem("profileVersion = \"v1\"\n[[packages]\n");
+        const std::string unnamed = problem("profileVersion = 'v1'\n[[packages]]\npath = 'A'\n[[packages]]\n"
+                                            "path = 'B'\nload_before = ['A']\n");   // (an id is its path)
+        return all({expect(none.empty(), "empty profile: " + none), expect(!noVersion.empty(), "no version taken"),
+            expect(other.find("other games") != std::string::npos, "other game: " + other),
+            expect(circle.find("circle") != std::string::npos, "circle: " + circle),
+            expect(missing.find("gone") != std::string::npos, "missing: " + missing),
+            expect(!noPath.empty(), "no path taken"), expect(bad.find("can't be read") != std::string::npos, "bad: " + bad),
+            expect(unnamed.empty(), "unnamed: " + unnamed)});
+    });
+    run("profile_apply", [](const fs::path& t) {
+        write(t / "mods" / "A" / "menu" / "m.tpf");
+        write(t / "mods" / "B" / "menu" / "m.tpf");
+        write(t / "mods" / "C" / "menu" / "m.tpf");
+        write(t / "other" / "D" / "menu" / "m.tpf");
+        write_order(t / "mods", {{"B", true}});   // (the profile is used in its place)
+        write(t / "mods" / "soulbrandt.me3",
+              "profileVersion = \"v1\"\n[[packages]]\npath = 'C'\n[[packages]]\npath = 'Gone'\n[[packages]]\n"
+              "path = '" + utf8(t / "other" / "D") + "'\n[[packages]]\npath = 'A'\n[[packages]]\npath = 'B'\n"
+              "enabled = false\n");
+        const std::vector<Mod> listed = scan(t / "mods");
+        apply(t);   // (no DES_MODS given)
+        const std::string want = utf8(t / "mods" / "A") + "|" + utf8(t / "other" / "D") + "|" + utf8(t / "mods" / "C");
+        const bool named = listed.size() == 4 && listed[0].name == "B" && !listed[0].enabled && listed[1].name == "A" &&
+                           listed[2].name == "D" && listed[3].name == "C" && listed[3].enabled;
+        return all({expect(named, std::to_string(listed.size()) + " listed, or the order is wrong"),
+            expect(env("PS3_VFS_MODS") == want, "PS3_VFS_MODS " + env("PS3_VFS_MODS")),
+            expect(profile_in_use() == t / "mods" / "soulbrandt.me3", "profile " + utf8(profile_in_use()))});
+    });
+    run("profile_given_and_unusable", [](const fs::path& t) {
+        write(t / "mods" / "A" / "menu" / "m.tpf");
+        write(t / "mods" / "B" / "menu" / "m.tpf");
+        write_order(t / "mods", {{"B", true}});
+        write(t / "elsewhere.me3", "profileVersion = \"v1\"\n[[packages]]\npath = '" + utf8(t / "mods" / "A") + "'\n");
+        ps3_setenv("DES_MODS_PROFILE", utf8(t / "elsewhere.me3").c_str());
+        apply(t);
+        const std::string given = env("PS3_VFS_MODS");
+        ps3_setenv("PS3_VFS_MODS", "");
+        apply(t, "B");   // (a list given: not the profile)
+        const std::string listed = env("PS3_VFS_MODS");
+        const bool listNoProfile = profile_in_use().empty();
+        write(t / "elsewhere.me3", "profileVersion = \"v2\"\n");
+        ps3_setenv("PS3_VFS_MODS", "");
+        apply(t);   // (a profile that can't be used: the order file)
+        return all({expect(given == utf8(t / "mods" / "A"), "given profile: " + given),
+            expect(listed == utf8(t / "mods" / "B") && listNoProfile, "with a list: " + listed),
+            expect(env("PS3_VFS_MODS") == utf8(t / "mods" / "B") && profile_in_use().empty(),
+                   "unusable profile: " + env("PS3_VFS_MODS"))});
     });
 
     fs::remove_all(g_root, ec);

@@ -1,5 +1,6 @@
 // Mods (mods.hpp, docs/143): the mods folder, each mod's files and kind, and PS3_VFS_MODS at start.
 #include "mods.hpp"
+#include "mods_profile.hpp"
 #include "path_utf8.hpp"
 
 #include <algorithm>
@@ -24,6 +25,7 @@ namespace {
 std::vector<Mod> sInUse;
 bool sGameplay = false;
 bool sFromEnv = false;
+fs::path sProfile;   // the mod profile apply used, if any
 
 // The game's top folders (a disc's USRDIR): a folder holding one of them holds what USRDIR holds.
 constexpr const char* kGameFolders[] = {"chr", "facegen", "font", "item", "map", "menu", "movie", "msg", "mtd", "obj",
@@ -604,6 +606,29 @@ std::vector<Mod> scan(const fs::path& modsFolder) {
     if (modsFolder.empty() || !is_dir(modsFolder)) return out;
     std::vector<fs::path> subs = subfolders(modsFolder);   // (A to Z)
     std::vector<bool> taken(subs.size(), false);
+    // A mod profile (mods_profile.hpp): its packages, in its order, each a folder of the mods folder or one anywhere
+    // else; a package whose folder isn't there is passed over, as me3 does. Then the folders it doesn't name, off.
+    if (const fs::path pf = mods_profile::file_for(modsFolder); !pf.empty()) {
+        if (const mods_profile::Profile p = mods_profile::read(pf); p.problem.empty()) {
+            std::set<std::string> seen;
+            for (const mods_profile::Package& pkg : p.packages) {
+                std::error_code ec;
+                if (!is_dir(pkg.path)) continue;
+                const fs::path canon = fs::weakly_canonical(pkg.path, ec);
+                if (!seen.insert(lower(utf8(ec ? pkg.path : canon))).second) continue;
+                std::size_t hit = subs.size();
+                for (std::size_t i = 0; i < subs.size() && hit == subs.size(); ++i)
+                    if (!taken[i] && fs::equivalent(subs[i], pkg.path, ec)) hit = i;
+                Mod m = read(hit < subs.size() ? subs[hit] : pkg.path);
+                if (hit < subs.size()) taken[hit] = true;
+                m.enabled = pkg.enabled;
+                out.push_back(std::move(m));
+            }
+            for (std::size_t i = 0; i < subs.size(); ++i)
+                if (!taken[i]) out.push_back(read(subs[i]));
+            return out;
+        }
+    }
     for (const Entry& e : read_order(modsFolder)) {
         for (std::size_t i = 0; i < subs.size(); ++i) {
             if (taken[i] || utf8(subs[i].filename()) != e.name) continue;
@@ -693,10 +718,19 @@ std::vector<Overlap> overlaps(const std::vector<Mod>& mods) {
     return out;
 }
 
+fs::path profile_file(const fs::path& modsFolder) {
+    return mods_profile::file_for(modsFolder);
+}
+
+const fs::path& profile_in_use() {
+    return sProfile;
+}
+
 void apply(const fs::path& dataDir, const std::optional<std::string>& enabledList) {
     sInUse.clear();
     sGameplay = false;
     sFromEnv = false;
+    sProfile.clear();
     if (const char* given = std::getenv("PS3_VFS_MODS"); given && *given) {
         // From the environment (a test run): those folders, each read as a mod's root.
         sFromEnv = true;
@@ -711,10 +745,34 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
     } else {
         const fs::path dir = folder(dataDir);
         if (dir.empty()) return;   // (no data folder kept: no mods folder)
+        // A mod profile, when there is one (scan reads it again): what it says, and what of it isn't used here.
+        bool fromProfile = false;
+        if (const fs::path pf = enabledList ? fs::path() : profile_file(dir); !pf.empty()) {   // (a list given wins)
+            const mods_profile::Profile p = mods_profile::read(pf);
+            if (!p.problem.empty()) {
+                std::fprintf(stderr, "[mods] the mod profile %s is not used: %s. The order file's order is.\n",
+                             utf8(pf).c_str(), p.problem.c_str());
+            } else {
+                fromProfile = true;
+                sProfile = pf;
+                std::fprintf(stderr, "[mods] the order and the mods that are on: the mod profile %s (%zu package%s)\n",
+                             utf8(pf).c_str(), p.packages.size(), p.packages.size() == 1 ? "" : "s");
+                for (const mods_profile::Package& pkg : p.packages)
+                    if (!is_dir(pkg.path))
+                        std::fprintf(stderr, "[mods]   package %s: no folder %s, passed over\n", pkg.id.c_str(),
+                                     utf8(pkg.path).c_str());
+                for (const mods_profile::Native& n : p.natives)
+                    if (n.enabled)
+                        std::fprintf(stderr, "[mods]   native %s: not loaded (Soulbrandt doesn't load plugins yet)\n",
+                                     utf8(n.path).c_str());
+                for (const std::string& note : p.notes)
+                    std::fprintf(stderr, "[mods]   not used here: %s\n", note.c_str());
+            }
+        }
         const std::vector<Mod> all = enabledList ? scan(dir, *enabledList) : scan(dir);
         std::vector<std::string> named;   // (the mods said to be on)
         if (enabledList) named = split(*enabledList, '|');
-        else
+        else if (!fromProfile)
             for (const Entry& e : read_order(dir))
                 if (e.on) named.push_back(e.name);
         std::vector<std::string> roots;
