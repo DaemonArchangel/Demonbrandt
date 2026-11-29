@@ -1,6 +1,10 @@
 // mods_sound.cpp on its own (docs/184 stage 4a): which mod paths are music (mods.cpp's music_file), and a made-up
 // bank with a made-up WAV for one entry written again by make_bank: the stand-in (its fmt chunk, the new length at
-// the entry's rate, the loop, SBst naming the file, no audio), the bank's index, and the other entries as they were.
+// the entry's rate, the loop, SBst naming the file, no audio), the bank's index, and the other entries as they were,
+// every file at a 16-byte boundary. No stand-in for a WAV the runtime doesn't play, or a FLAC without FFmpeg's readers.
+// A .loop file in another case. run() end to end: its own folder per process, a given folder that holds other files
+// left alone, another game's banks kept while it runs and removed when it doesn't, nothing else removed. A movie's
+// name in a case the runtime won't find, on Linux.
 //
 // Runs in a made-up folder under the system's temporary folder, removed at the end. Prints one line a case and
 // "mods_sound_check: N passed, M failed"; exit 1 on a failure. The same on every platform (CI runs it on Windows and
@@ -27,11 +31,23 @@
 #include <unistd.h>
 #endif
 
+#include <optional>
+
 namespace fs = std::filesystem;
 using Bytes = std::vector<std::uint8_t>;
 
-// boot_main.cpp's and report.cpp's, for mods.cpp and mods_sound.cpp.
-extern "C" void ps3_setenv(const char*, const char*) {}
+// boot_main.cpp's, report.cpp's and ps3recomp ffmpeg_runtime.c's, for mods.cpp and mods_sound.cpp.
+extern "C" void ps3_setenv(const char* name, const char* value) {
+#ifdef _WIN32
+    _putenv_s(name, value);
+#else
+    setenv(name, value, 1);
+#endif
+}
+static int g_readers = 1;   // (whether FFmpeg's readers are there, as a case says)
+extern "C" int ps3_ffmpeg_readers(void) {
+    return g_readers;
+}
 namespace ui::report {
 const std::filesystem::path& data_dir() {
     static const std::filesystem::path none;
@@ -138,6 +154,31 @@ Bytes wav(std::uint32_t rate, std::uint32_t samples) {
     return w;
 }
 
+// A WAV header and data of another kind: format tag, bits
+Bytes wav_kind(std::uint32_t formatTag, std::uint32_t bits, std::uint32_t samples) {
+    Bytes w;
+    const std::uint32_t align = 2 * bits / 8;
+    tag(w, "RIFF");
+    le(w, 36 + samples * align);
+    tag(w, "WAVE");
+    tag(w, "fmt ");
+    le(w, 16); le16(w, formatTag); le16(w, 2); le(w, 44100); le(w, 44100 * align); le16(w, align); le16(w, bits);
+    tag(w, "data");
+    le(w, samples * align);
+    w.resize(w.size() + samples * align, 0x11);
+    return w;
+}
+
+// A FLAC's first block (STREAMINFO) and nothing else: what the length reader looks at
+Bytes flac(std::uint32_t rate, std::uint64_t samples) {
+    Bytes f = {'f', 'L', 'a', 'C', 0x80, 0, 0, 34};
+    Bytes si(34, 0);
+    const std::uint64_t v = std::uint64_t(rate) << 44 | std::uint64_t(1) << 41 | std::uint64_t(15) << 36 | samples;
+    for (int i = 0; i < 8; i++) si[10 + i] = std::uint8_t(v >> (56 - 8 * i));
+    f.insert(f.end(), si.begin(), si.end());
+    return f;
+}
+
 bool write(const fs::path& p, const Bytes& b) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
@@ -220,7 +261,10 @@ int main() {
     const Bytes index = entry(out, 0);
     check(rbe(index, 0x38) == s.size() && rbe(index, 0x58) == t2.size(), "the index has the stand-in's size");
     check(entry(out, 2) == t2, "the other track is as it was");
-    check(rbe(out, 0x20 + 12 + 8) % 16 == 0 && rbe(out, 0x20 + 24 + 8) % 16 == 0, "entries at 16-byte boundaries");
+    check(rbe(out, 0x20 + 8) % 16 == 0 && rbe(out, 0x20 + 8) >= 0x44 && rbe(out, 0x20 + 12 + 8) % 16 == 0 &&
+              rbe(out, 0x20 + 24 + 8) % 16 == 0 && std::all_of(out.begin() + 0x44, out.begin() + rbe(out, 0x28),
+                                                                [](std::uint8_t b) { return b == 0; }),
+          "every entry at a 16-byte boundary, the index too (its header ends at 0x44; zeros to 0x50)");
 
     // No .loop: the track's loop (the game's looped) covers the whole new one
     fs::remove(root / "mod/sound/b/1.loop", ec);
@@ -230,6 +274,40 @@ int main() {
     check(smpl2.size() == 60 && rle(smpl2, 44) == 2048 && rle(smpl2, 48) == 2048 + 143999,
           "without a .loop file, the whole track loops, as the game's did");
 
+    // The .loop file in another case (Linux's names have one)
+    write(root / "mod/sound/b/1.LOOP", Bytes{'n', 'o', 'n', 'e'});
+    lines.clear();
+    ui::mods_sound::make_bank(root / "disc/sound/b.mowb", tracks, root / "out/b4.mowb", lines);
+    check(chunk(entry(read(root / "out/b4.mowb"), 1), "smpl").empty(), "1.LOOP is the track's .loop file too");
+    fs::remove(root / "mod/sound/b/1.LOOP", ec);
+
+    // WAVs the runtime doesn't play, and a FLAC with and without FFmpeg's readers: a line each, the game's track
+    write(root / "mod/sound/b/3.wav", wav_kind(1, 8, 1000));
+    write(root / "mod/sound/b/4.wav", wav_kind(2, 4, 1000));   // (ADPCM)
+    write(root / "mod/sound/b/5.flac", flac(44100, 44100 * 2));
+    for (const char* f : {"3.wav", "4.wav"}) {
+        lines.clear();
+        const std::map<unsigned, std::pair<fs::path, std::string>> one = {
+            {1, {root / "mod/sound/b" / f, std::string("sound/b/") + f}}};
+        const bool none = ui::mods_sound::make_bank(root / "disc/sound/b.mowb", one, root / "out/b5.mowb", lines) == 0;
+        check(none && lines.size() == 1 && lines[0].find("can't play") != std::string::npos &&
+                  !fs::exists(root / "out/b5.mowb"),
+              (std::string(f) + ": a WAV the runtime doesn't play gets no stand-in, and a line why").c_str());
+        for (const std::string& l : lines) std::printf("     (%s)\n", l.c_str());
+    }
+    const std::map<unsigned, std::pair<fs::path, std::string>> fl = {
+        {1, {root / "mod/sound/b/5.flac", "sound/b/5.flac"}}};
+    g_readers = 0;
+    lines.clear();
+    check(ui::mods_sound::make_bank(root / "disc/sound/b.mowb", fl, root / "out/b6.mowb", lines) == 0 &&
+              lines.size() == 1 && lines[0].find("FFmpeg's readers") != std::string::npos,
+          "a FLAC without FFmpeg's readers: no stand-in, a line why");
+    g_readers = 1;
+    lines.clear();
+    check(ui::mods_sound::make_bank(root / "disc/sound/b.mowb", fl, root / "out/b6.mowb", lines) == 1 &&
+              rle(chunk(entry(read(root / "out/b6.mowb"), 1), "fact"), 0) == 96000,
+          "with them, its stand-in (2 s at 48 kHz)");
+
     // Not a sound file
     write(root / "mod/sound/b/2.wav", Bytes(100, 7));
     lines.clear();
@@ -238,6 +316,76 @@ int main() {
     check(ui::mods_sound::make_bank(root / "disc/sound/b.mowb", bad, root / "out/b3.mowb", lines) == 0 &&
               lines.size() == 2 && !fs::exists(root / "out/b3.mowb"),
           "a file that isn't sound, or an entry the bank hasn't: a line each, no bank");
+
+    // run(): the mods in use from PS3_VFS_MODS, the disc in PS3_VFS_ROOT, the folder DES_MODS_MUSIC_DIR
+    {
+        write(root / "game/USRDIR/sound/b.mowb", bank({t1, t2}));
+        write(root / "game/USRDIR/movie/ds_title.pam", Bytes(16, 0));
+        ps3_setenv("PS3_VFS_ROOT", (root / "game").generic_string().c_str());
+        const std::string modList = (root / "mod").generic_string();
+        const fs::path music = root / "music";
+        const std::string mine = "files-" + std::to_string(getpid());
+#ifdef _WIN32
+        const std::string alive = "files-4";   // (System: always there, and not this user's)
+#else
+        const std::string alive = "files-1";   // (init)
+#endif
+        auto start = [&](const fs::path& dir) {
+            ps3_setenv("PS3_VFS_MODS", modList.c_str());
+            ps3_setenv("DES_MODS_MUSIC_DIR", dir.generic_string().c_str());
+            ui::mods::apply(fs::path());
+            ui::mods_sound::run();
+            return std::string(std::getenv("PS3_VFS_MODS"));
+        };
+        // A folder that holds the user's own files: not used, nothing in it removed
+        write(root / "user/files/notes.txt", Bytes{'x'});
+        write(root / "user/files/sound/b.mowb", Bytes{'y'});
+        write(root / "user/files-12/sound/b.mowb", Bytes{'z'});
+        const std::string l1 = start(root / "user");
+        check(l1 == modList && fs::exists(root / "user/files/notes.txt") && fs::exists(root / "user/files/sound/b.mowb") &&
+                  fs::exists(root / "user/files-12/sound/b.mowb") && !fs::exists(root / "user/mod_sound.txt"),
+              "a given folder with other files in it: not used, nothing written or removed");
+        // An empty one: this game's folder, first in PS3_VFS_MODS
+        const std::string l2 = start(music);
+        check(fs::is_regular_file(music / "mod_sound.txt") && fs::is_regular_file(music / mine / "sound/b.mowb") &&
+                  l2 == (music / mine).generic_string() + "|" + modList,
+              "an empty folder: made the port's, the bank in this game's own folder, first in PS3_VFS_MODS");
+        // Another game's folder: kept while that game runs; a stopped game's and the old shared one removed, but only
+        // the files this writes
+        write(music / alive / "sound/b.mowb", Bytes{'a'});
+        write(music / "files-2147483600/sound/b.mowb", Bytes{'d'});
+        write(music / "files-2147483600/sound/b.mowb.2147483600.part", Bytes{'d'});
+        write(music / "files-2147483600/sound/keep.txt", Bytes{'k'});
+        write(music / "files/sound/c.mowb", Bytes{'o'});
+        write(music / "other/sound/b.mowb", Bytes{'u'});
+        start(music);
+        check(fs::exists(music / alive / "sound/b.mowb"), "a running game's banks are kept");
+        check(!fs::exists(music / "files-2147483600/sound/b.mowb") &&
+                  !fs::exists(music / "files-2147483600/sound/b.mowb.2147483600.part") &&
+                  fs::exists(music / "files-2147483600/sound/keep.txt") && !fs::exists(music / "files"),
+              "a stopped game's banks and .part files are removed (and the old shared folder), nothing else");
+        check(fs::exists(music / "other/sound/b.mowb") && fs::is_regular_file(music / mine / "sound/b.mowb"),
+              "folders of other names are left alone; this game's bank is there");
+        // Music off: this game's banks go too
+        ps3_setenv("DES_MODS_MUSIC", "0");
+        const std::string l3 = start(music);
+        ps3_setenv("DES_MODS_MUSIC", "");
+        check(l3 == modList && !fs::exists(music / mine), "DES_MODS_MUSIC=0: the mods' banks as they are, none written");
+        // A movie's name in another case than the game's: on Linux the runtime doesn't find it
+#if defined(_WIN32) || defined(__APPLE__)
+        const bool caseMatters = false;
+#else
+        const bool caseMatters = true;
+#endif
+        check(ui::mods::movie_found("movie/ds_title.webm") &&
+                  ui::mods::movie_found("movie/DS_TITLE.webm") == !caseMatters &&
+                  ui::mods::movie_found("movie/ds_title.WEBM") == !caseMatters && ui::mods::movie_found("menu/x.webm"),
+              caseMatters ? "Linux: movie/DS_TITLE.webm and ds_title.WEBM aren't found for ds_title.pam"
+                          : "Windows and macOS: a movie's name in any case is found");
+        ps3_setenv("PS3_VFS_MODS", "");
+        ps3_setenv("DES_MODS_MUSIC_DIR", "");
+        ps3_setenv("PS3_VFS_ROOT", "");
+    }
 
     fs::remove_all(root, ec);
     std::printf("mods_sound_check: %d passed, %d failed\n", g_passed, g_failed);
