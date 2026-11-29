@@ -399,9 +399,16 @@
 0x00031928=des_heap_size   # TEMP lis r5: the range the memory manager records
 
 # des_limit_hook (port/des_limits.cpp): the game's fixed limits, named when a mod fills one (docs/184 stage 1a). Each
-# only reads registers after its instruction; the game does what it did.
+# only reads registers after its instruction; the game does what it did, except that the two sound bank lines call
+# des_sound_banks.cpp first, which with mods adds 30 bank slots past the game's 16 (docs/184 stage 6b).
 0x002BE174=des_limit_hook   # li r31,-1 in func_002BE008: none of the 64 character type slots is free (r28 the type)
 0x003DF134=des_limit_hook   # cmplwi r0,8998 in func_003DF118: a character sound bank's ID past 8999 (r3 the ID)
 0x003DF2DC=des_limit_hook   # cmpwi r27,0 in func_003DF118: none of the 16 sound bank slots is free (r31 the ID)
 0x005E3CCC=des_limit_hook   # cmpwi r0,511 in func_005E3CA0: the 512 point lights are in use (r0 the count)
 0x005E3EB4=des_limit_hook   # cmpwi r0,511 in func_005E3E88: the same pool, the other kind of light
+
+# des_sound_bank_hook (port/des_sound_banks.cpp): the sound bank slots past the game's 16, with mods (docs/184 stage
+# 6b); with the game's 30 bank sets they do nothing.
+0x003DE9C8=des_sound_bank_hook   # cmplwi r0,8998 in func_003DE9B0 (release): an ID in a slot past 16 is released there (r3 the ID)
+0x003DEC20=des_sound_bank_hook   # lwz r3,0x14(r31) in func_003DEBD8, the sound module's teardown: the slots past 16 go too (r31 the object)
+0x003DEF18=des_sound_bank_hook   # lwz r3,0x14(r31) in func_003DEED0, its other teardown: the same

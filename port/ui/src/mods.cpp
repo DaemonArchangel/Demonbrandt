@@ -2,6 +2,7 @@
 #include "mods.hpp"
 #include "mods_profile.hpp"
 #include "path_utf8.hpp"
+#include "sha256.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -30,6 +31,24 @@ std::string sPatchesSet;      // what apply() set PS3_PATCHES to
 fs::path sProfile;   // the mod profile apply used, if any
 fs::path sProfileDir;   // the mods folder it was for
 std::optional<mods_profile::Profile> sProfileData;   // what it said, read once at the start
+
+// The plugins the player allowed: <data folder>\plugins_allowed.txt, a line per file, "<SHA-256> <file name>" (the
+// name is for the reader; the sum decides), '#' starts a comment. A changed file has another sum, so it must be
+// allowed again.
+constexpr const char* kPluginsAllowed = "plugins_allowed.txt";
+
+bool plugin_allowed(const fs::path& list, const std::string& sum) {
+    std::ifstream in(list);
+    std::string line;
+    while (std::getline(in, line)) {
+        const std::size_t at = line.find_first_not_of(" \t");
+        if (at == std::string::npos || line[at] == '#') continue;
+        std::string first = line.substr(at, line.find_first_of(" \t\r", at) - at);
+        for (char& c : first) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (first == sum) return true;
+    }
+    return false;
+}
 
 // The game's top folders (a disc's USRDIR): a folder holding one of them holds what USRDIR holds.
 constexpr const char* kGameFolders[] = {"chr", "facegen", "font", "item", "map", "menu", "movie", "msg", "mtd", "obj",
@@ -369,7 +388,7 @@ void walk(Mod& m) {
             m.problem = "It has more than 200,000 files, far more than the game itself has.";
             return;
         }
-        if (unused_file(low)) {
+        if (unused_file(low) || !movie_found(generic)) {
             if (m.unused.size() < kGameplayShown) m.unused.push_back(generic);
             ++m.unusedFiles;
             continue;
@@ -506,6 +525,47 @@ bool patch_file(const std::string& name) {
     return low == "patch.yml" || (ends_with(low, "_patch.yml") && low.find('/') == std::string::npos);
 }
 
+bool music_file(const std::string& relIn, std::string* bank, unsigned* entry) {
+    const std::string rel = lower(relIn);
+    if (!starts_with(rel, "sound/")) return false;
+    const std::size_t slash = rel.find('/', 6), dot = rel.rfind('.');
+    if (slash == std::string::npos || slash == 6 || rel.find('/', slash + 1) != std::string::npos) return false;
+    if (dot == std::string::npos || dot <= slash + 1) return false;
+    const std::string ext = rel.substr(dot + 1), num = rel.substr(slash + 1, dot - slash - 1);
+    if (!(ext == "wav" || ext == "flac" || ext == "ogg" || ext == "opus" || ext == "loop")) return false;
+    if (num.size() > 5 || num.find_first_not_of("0123456789") != std::string::npos) return false;
+    const unsigned n = unsigned(std::stoul(num));
+    if (n == 0) return false;   // (entry 0 is the bank's index)
+    if (bank) *bank = rel.substr(6, slash - 6);
+    if (entry) *entry = n;
+    return true;
+}
+
+bool movie_file(const std::string& relIn, std::string* original) {
+    const std::string rel = lower(relIn);
+    if (!starts_with(rel, "movie/") || !ends_with(rel, ".webm") || rel.size() <= 11) return false;
+    if (rel.find('/', 6) != std::string::npos) return false;
+    if (original) *original = rel.substr(0, rel.size() - 5) + ".pam";
+    return true;
+}
+
+bool movie_found(const std::string& rel) {
+#if defined(_WIN32) || defined(__APPLE__)
+    (void)rel;   // (names in any case)
+    return true;
+#else
+    std::string original;
+    if (!movie_file(rel, &original)) return true;
+    std::lock_guard<std::mutex> lock(sGameLock);
+    const GameFiles& game = game_files();
+    const auto it = game.byName.find(original.substr(original.rfind('/') + 1));
+    if (it == game.byName.end()) return true;   // (the game's files not known, or no such movie: game_opens says)
+    for (const std::string& p : it->second)
+        if (p.substr(0, p.rfind('.')) + ".webm" == rel) return true;
+    return false;
+#endif
+}
+
 bool game_opens(const std::string& relIn) {
     const std::string rel = lower(relIn);
     const std::size_t slash = rel.find('/');
@@ -513,6 +573,10 @@ bool game_opens(const std::string& relIn) {
     const std::string top = rel.substr(0, slash);
     std::lock_guard<std::mutex> lock(sGameLock);
     const GameFiles& game = game_files();
+    if (std::string bank; music_file(rel, &bank))   // (played through the bank: mods_sound.cpp)
+        return game.paths.empty() || game.paths.count("sound/" + bank + ".mowb") != 0;
+    if (std::string original; movie_file(rel, &original))   // (played in the movie's place: ps3recomp cellSail.c)
+        return game.paths.empty() || game.paths.count(original) != 0;
     // (the folders a disc may lack, the game may still look in: kGameFolders counts too)
     if (!one_of(top, kGameFolders) && !game.tops.count(top)) return false;
     if (game.paths.empty() || game.paths.count(rel)) return true;
@@ -904,7 +968,7 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
                                  utf8(pkg.path).c_str());
                 for (const mods_profile::Native& n : p.natives)
                     if (n.enabled)
-                        std::fprintf(stderr, "[mods]   native %s: not loaded (plugins aren't loaded yet)\n",
+                        std::fprintf(stderr, "[mods]   native %s: a plugin (the plugin loader says whether it loads)\n",
                                      utf8(n.path).c_str());
                 for (const std::string& note : p.notes)
                     std::fprintf(stderr, "[mods]   not used here: %s\n", note.c_str());
@@ -933,6 +997,28 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
             if (!there) std::fprintf(stderr, "[mods] %s is on, but the mods folder has no such folder\n", name.c_str());
         }
         if (!roots.empty()) ps3_setenv("PS3_VFS_MODS", join(roots, "|").c_str());
+        /* The profile's plugins that the player allowed, for the plugin loader (des_plugins.cpp), unless a test named
+         * its own. A plugin is native code: it loads only when this exact file (its SHA-256) is in the allowed list. */
+        if (const char* given = std::getenv("DES_PLUGINS"); !given || !*given) {
+            const fs::path list = dataDir / kPluginsAllowed;
+            std::vector<std::string> natives;
+            for (const fs::path& n : natives_in_use()) {
+                std::error_code ec;
+                if (!fs::is_regular_file(n, ec)) {
+                    std::fprintf(stderr, "[mods]   plugin %s: not there\n", utf8(n).c_str());
+                    continue;
+                }
+                const std::string sum = ui::sha256_file(n);
+                if (sum.empty() || !plugin_allowed(list, sum)) {
+                    std::fprintf(stderr, "[mods]   plugin %s: not loaded, not allowed yet. It is native code that runs "
+                                 "with your rights, like any program; to allow this file, add the line \"%s %s\" to "
+                                 "%s\n", utf8(n).c_str(), sum.c_str(), utf8(n.filename()).c_str(), utf8(list).c_str());
+                    continue;
+                }
+                natives.push_back(utf8(n));
+            }
+            if (!natives.empty()) ps3_setenv("DES_PLUGINS", join(natives, "|").c_str());
+        }
         if (sInUse.empty()) {
             if (!all.empty())
                 std::fprintf(stderr, "[mods] %zu in the mods folder, none on\n", all.size());
@@ -977,6 +1063,14 @@ bool gameplay_in_use() {
 
 bool from_environment() {
     return sFromEnv;
+}
+
+std::vector<fs::path> natives_in_use() {
+    std::vector<fs::path> out;
+    if (sProfileData)
+        for (const mods_profile::Native& n : sProfileData->natives)
+            if (n.enabled) out.push_back(n.path);
+    return out;
 }
 
 std::string gameplay_names() {

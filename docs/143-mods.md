@@ -191,7 +191,7 @@ in place of `load_order.txt`.
   - me3's other spellings work too: `[[package]]` for `[[packages]]`, `[[native]]` for `[[natives]]`, and `source` for
     a package's `path`.
 - **Read once, at the start.** A profile written or changed while the game runs is used from the next start.
-- **Not used:** natives (plugins) are listed in the log, not loaded: Soulbrandt has no plugins yet. Keys me3 has for its
+- **Natives** are native plugins (section 8): they load when the player has allowed the file. Keys me3 has for its
   own games (`savefile`, `start_online`, `disable_arxan`, `mem_patch`, `debug_properties` and others) are named in the
   log and passed over.
 - **When it isn't used:**
@@ -292,9 +292,64 @@ the game's own files in place, or changes the program. That is the server's job:
   - **A bigger file loader heap.** The game loads each file whole into a 12.25 MB heap, so a texture file bigger
     than that never finishes loading (the loading screen stays up). With mods it is 64 MB, or the mods' largest file
     plus 8 MB, up to what the window has left: about 212 MB.
+  - **Twice the sound engine's limits** (800 cues, 60 bank sets and 800 emitters at once), and **sound for 46 kinds
+    of character at once** in place of 16. In the game a 17th kind of character in an area has no sound effects, and
+    a mod that adds enemies reaches that soon (1-3 has 11 with no mods). The port adds 30 slots past the game's 16,
+    used only when those are full; the log names each bank that takes one.
 
   A texture mod with every map texture at twice the disc's size loads and draws in every world. A single file that
   needs more than about 204 MB unpacked still can't load; the log names it. Without mods, the game has a PS3's sizes.
+
+## 4a. Music in an open format
+
+The game's music is ATRAC3plus, in banks (`sound/<bank>.mowb`, one track per entry from 1 up). A mod can put a track
+there in an open format, with no converting:
+
+- **The file:** `sound/<bank>/<entry>.wav` in the mod's game-file folder, beside where the bank would be. For
+  example, `sound/ds_bgm_m01/1.wav` plays in place of the bank `ds_bgm_m01`'s first track.
+- **Formats:** WAV (16-bit, 24-bit or 32-bit PCM, or 32-bit float; 8 to 384 kHz; mono to 8 channels, the first two
+  played), FLAC, Ogg Vorbis and Opus. FLAC, Ogg and Opus play through FFmpeg's readers, `avformat-62.dll` and
+  `swresample-6.dll` beside the game (`libavformat.so.62` and `libswresample.so.6` on Linux).
+- **A file that can't play** (another kind of WAV, such as 8-bit or ADPCM; FLAC, Ogg or Opus without FFmpeg's
+  readers) gets no stand-in: the game's own track plays, and the log says why.
+- **The loop:** `sound/<bank>/<entry>.loop` (any case, also on Linux), one line: `none`, or `<start> <end>` in the
+  file's own samples, the end included. Without one, the track loops whole if the game's track looped.
+- **The rate:** the file is resampled to the track's (48 kHz for the game's music). A file whose sound changes part
+  way (a chained Ogg) is resampled anew for each part.
+
+At each start, every bank with such a file is written again, with a stand-in for each track: the game's own track
+header with the new length and loop, and the file's name. The bank is the first mod's that has it, else the game
+update's (the Japanese and Asian discs' 1.04), else the disc's; it keeps the disc's layout (each file at a 16-byte
+boundary). The game plays the stand-in as its own track; the runtime (ps3recomp `cellAtrac.c`, `atrac_host.c`) reads
+the file in its place. The log has a `[mods] music:` line for each track, and one for each file it can't use, with
+the reason.
+
+- **Where:** `<data folder>\mod_sound\files-<process id>`, read ahead of the mods. Each running game has its own
+  folder, so two games started from one data folder (a local co-op test) don't write over each other's banks. At
+  each start the folders of games no longer running are removed, and with mods or their music off, this game's too:
+  only the banks and the `.part` files they are written through, never anything else.
+- **`DES_MODS_MUSIC_DIR`:** a folder of its own. It is used when it is empty or was made by the port before (it holds
+  `mod_sound.txt`); a folder with other files in it isn't used at all, and the game's tracks play.
+
+## 4b. Movies in an open format
+
+A mod can put a movie in place of one of the game's (`movie/<name>.pam`) with no converting: `movie/<name>.webm`
+beside where the game's would be, for example `movie/ds_title.webm` for the one behind the title menu.
+
+- **Formats:** WebM with VP9 or VP8 pictures and Opus or Vorbis sound. No H.264, AAC or MP4.
+- **The name on Linux:** the game's movie's name in its case, with `.webm` in lowercase (`movie/ds_title.webm`, not
+  `movie/DS_TITLE.webm` or `movie/ds_title.WEBM`). The Mods window lists a name the game won't find among the files
+  the game never opens.
+- **Size:** any. Each picture is scaled to the game's movie's size (1280x720), so the game's buffers fit; a
+  1280x720 file is shown as it is.
+- **Sound:** made 48 kHz stereo; a file with no sound plays silence with its pictures. The movie ends once its
+  sound has played too.
+- **Timing:** each picture shows when its timestamp says, so a file with a varying frame rate, or no frame rate in
+  its header, keeps in step with its sound. Full-range pictures keep their blacks and whites.
+- **What it needs:** FFmpeg's readers beside the game, as for music in an open format (section 4a). Without them, or
+  when the file can't be played, the game's movie plays, and the log says why.
+
+The log has `[cellSail] ... in its place` and a `[sail_movie]` line with the file's size and the size it is shown at.
 
 ## 4c. Program patches
 
@@ -324,6 +379,30 @@ loose files in place and leaves the patch file where it is.
   or both have a patch in the same group, the higher mod's is used, as with files.
 
 The log has a `[patch]` line for each patch: applied, with its number of writes, or not, and why.
+
+## 4e. Textures bigger than the disc's
+
+- **What happens:** at each start, a mod's texture that is bigger than the disc's texture of the same name goes to
+  the game at the disc's size: the mod's own smaller levels, copied. The renderer draws the mod's full texture in its
+  place. So the game's video memory and file loader need only what the disc's textures need. This covers DXT1, DXT3
+  and DXT5 textures (not cube maps) in a `.tpf`, or in an archive of them: equipment pieces, characters, objects,
+  cutscenes and effects.
+- **Where:** `<data folder>\mod_textures`. `files\` holds the game's copies of those files with the smaller textures,
+  `store\` the full textures as DDS files, and `list.txt` notes what was read, so a later start reads only the files
+  that changed. That is a second copy of each texture it covers: a big texture mod takes about twice its own size on
+  the disk. Files no mod in use needs any more are removed at the next start.
+- **Not with:**
+  - the legacy renderer (`RSX_BACKEND=legacy`, or Renderer D3D12 on Linux): it can't draw the full textures, so the
+    game loads the mods' textures whole, as before;
+  - `RSX_TEXTURE_PACK` set to another texture pack;
+  - `DES_MODS_SPLIT=0`.
+- **A start whose renderer fails to start** and falls back to the legacy one draws the smaller textures.
+- The file loader's heap stays sized for the mods' whole files (section 4), so they load on either renderer.
+- An equipment piece that two mods change is merged (section 4d) and keeps its full textures.
+- A file that can't be read or written (a full disk, a file another program holds) goes to the game whole, and the
+  next start tries again.
+- Two full textures with the same smaller levels get one name in the store, as the renderer finds a texture by its
+  smaller levels: the first one is drawn for both, and the log says so.
 
 ## 4d. Mods that change the same file
 
@@ -422,17 +501,23 @@ Tested with published mods:
 | `DES_MODS=<name>\|<name>` | The mods that are on, in place of the order file's on and off (the order stays the file's). The Mods cards can't change them then, and the summary says so. |
 | `DES_MODS_DIR=<folder>` | Another mods folder (a test's), with its own order file. |
 | `DES_MODS_PROFILE=<file>` | That mod profile (section 2c), in place of the mods folder's `soulbrandt.me3`. |
+| `DES_PLUGINS=<file>[\|<file>..]` | These native plugins (section 8), in place of the profile's, without the allowed list (tests). |
 | `PS3_VFS_MODS=<folder>\|<folder>` | The mods' game-file folders, given directly, in that order. Neither `DES_MODS` nor the order file is read, and the Mods window says so. |
 | `PS3_FSLOG=1` | Logs every file the game opens, to see what a mod would need to replace. |
+| `DES_MODS_SPLIT=0` | Mod textures go to the game as they are, full size (section 4e). |
+| `DES_MODS_SPLIT_DIR=<folder>` | The smaller textures and the store go there (a test's), not in `<data folder>\mod_textures`. |
 | `PS3_PATCHES=<file>\|<file>` | Patch files (section 4c), given directly, the one that wins last. The mods' patch files aren't read then, and the session stays offline as with a gameplay mod. |
 | `DES_MODS_MERGE=0` | Shared files aren't merged (section 4d): the higher mod gives the whole file, and the Mods window shows them as any other shared file (no "(merged)"; the lower mod's card says it's covered). |
 | `DES_MODS_MERGE_DIR=<folder>` | The merged files go there (a test's), not in `<data folder>\mod_merged`. |
 | `DES_VRAM_MB=<256-512>` | Video memory of that size, with or without mods (256: a PS3's, to compare). |
 | `DES_SYSMEM_MB=<256-511>` | The game's memory window of that size, with or without mods (256: a PS3's). |
 | `DES_MODS_HEAPS=0` | The game's own heap sizes with mods on (the window, video memory and the file loader's heap still grow). The sound engine's limits stay the game's too. |
-| `DES_MODS_SOUND=0` | The sound engine's own limits with mods on (400 cues, 30 bank sets, 400 emitters at once, not twice that). |
+| `DES_MODS_SOUND=0` | The sound engine's own limits with mods on (400 cues, 30 bank sets, 400 emitters at once, not twice that), and 16 kinds of character with sound. |
+| `DES_SOUND_BANKS_FILL=<1-16>` | Tests: stand-ins take that many of the game's 16 character sound bank slots at the first load, so the slots past 16 are used with fewer characters (with them off, it shows what a full table does). |
 | `DES_CORERES_MB=<12-...>` | The file loader's heap of that size, with or without mods (12: the game's own; the most is what the window has left). |
 | `DES_MEMSTAT=1` | Logs how full the game's heaps get, the video memory heap (LOCAL) and the file loader's (CORERES) among them. |
+| `DES_MODS_MUSIC=0` | The mods' banks as they are: no stand-ins for their music in an open format (section 4a). |
+| `DES_MODS_MUSIC_DIR=<folder>` | Writes the banks with stand-ins there in place of `<data folder>\mod_sound`: an empty folder, or one the port made (section 4a). |
 | `DES_UI_OPEN=mods` | Opens the Mods window at start (for screenshots, with `DES_UI_KEYS` and `DES_UI_SHOT`). |
 
 `port/ui/tests/mods_check.cpp` (CI, Windows and Linux) checks the look and gameplay rules, where a mod's files are
@@ -447,12 +532,20 @@ checks reading and applying them.
 `port/ui/tests/mods_merge_check.cpp` (CI, Windows and Linux) merges made-up files from made-up mods: param values in
 different places, the same value, rows added, removed and renamed, other entries and other layouts taken whole, an
 EDGE DCX written back as DFLT, rows with the same ID; texts by ID; an equipment piece's parts, and the cases taken
-whole; a copy of the disc's file above another mod's, as it is and packed another way; a param renamed, and one
-whose ID is taken; rows only renamed; made-up files that would loop or copy the same bytes over and over. It also
-runs starts in made-up folders: a mod's names in another case than the disc's, a file that couldn't be written and
-one merged without the param layouts (both tried again at the next start), `DES_MODS_MERGE=0`, a file that can't be
-merged, and a repacked copy of the disc's file (what the Mods window's notes come from). ps3recomp's
-`libs/filesystem/tests/test_vfs_path.c` checks the path parts the runtime uses.
+whole; a copy of the disc's file above another mod's, as it is and packed another way; a param renamed, and one whose
+ID is taken; rows only renamed; made-up files that would loop or copy the same bytes over and over. It also runs
+starts in made-up folders: a mod's names in another case than the disc's, a file that couldn't be written and one
+merged without the param layouts (both tried again at the next start), `DES_MODS_MERGE=0`, a file that can't be
+merged, and a repacked copy of the disc's file (what the Mods window's notes come from).
+`port/ui/tests/mods_sound_check.cpp` (CI, Windows and Linux) writes a made-up bank again with a stand-in for a made-up
+WAV and checks its header, loop, length, the bank's index and its layout; the WAVs and FLAC with no stand-in; the
+folders kept and removed (a given folder with other files left alone, a running game's kept); and a movie's name in a
+case Linux doesn't find.
+`port/ui/tests/mods_split_check.cpp` (CI, Windows and Linux) splits made-up files: the texture pack's hash against
+ps3recomp's values, a bigger texture cut to the disc's size with its own smaller levels, the textures left as they
+are (the disc's size, cube maps, not DXT, not on the disc), the store's DDS, an archive's entries at 16-byte
+boundaries, a store file written again, and a file that can't be read.
+ps3recomp's `libs/filesystem/tests/test_vfs_path.c` checks the path parts the runtime uses.
 
 ## 7. Known limits
 
@@ -460,3 +553,39 @@ merged, and a repacked copy of the disc's file (what the Mods window's notes com
   files (section 4d) are the exception: they are named as the game's own.
 - **Memory** for very large texture mods: more than a PS3's, but not without end (section 4).
 - **Folder listings** are not merged (section 5).
+
+## 8. Native plugins
+
+A native plugin is a `.dll` (`.so` on Linux) with new code for the game, as PC game mods have: a frame counter, a new
+rule, a fix. A mod profile lists it (`[[natives]]`, section 2c). It runs on the PC with the player's rights, like any
+program, so **it loads only after the player allows that file**.
+
+- **Allowing a plugin:** the first start with it logs its SHA-256 and the line to add to
+  `<data folder>\plugins_allowed.txt` (`<SHA-256> <file name>`, one line a plugin, `#` for comments). A changed file
+  has another sum, so it must be allowed again. For now this file is the only way; a button in the Mods window may
+  come later.
+- **When it loads:** at start, once the game's program is in memory and before any of its code runs. The game calls
+  the plugin's `des_plugin_init` with a table of functions (`port/plugin/des_plugin.h`, the interface for plugin
+  authors, versioned). Through it a plugin:
+  - finds a game function's native code by its PS3 address (`find`);
+  - hooks it, keeping the original callable (`hook`, `unhook`), with Dobby, an inline hook library;
+  - reads and writes the PS3's memory (`guest`) and a hooked function's registers (`gpr`, `fpr`);
+  - gets a call each frame (`on_frame`), and writes log lines (`log`).
+- **Addresses are per disc:** the table says which disc runs (`disc`), and a plugin for one disc does nothing on
+  another.
+- **Sample:** `port/plugin/sample/sample_plugin.c` logs each character sound bank the game loads (CMake target
+  `des_sample_plugin`).
+- **The game's module is linked without identical-code folding** (`/OPT:NOICF` on Windows), so a hook on one
+  function never lands on another with the same code.
+- **Limits:**
+  - a small game function the compiler copied into its callers (inlining) isn't called there, so a hook on it
+    misses those callers;
+  - hook in `des_plugin_init`, not later from another thread;
+  - Windows and Linux on x86-64 only for now (the build turns Dobby off elsewhere, macOS included): there
+    `DES_PLUGINS` is logged and nothing loads.
+- **Dobby's own files for Windows and Linux** don't compile at the pinned commit: they predate the rest of it.
+  `port/plugin/dobby_windows/` and `port/plugin/dobby_linux/` have this project's versions, built in their place
+  (`port/plugin/dobby.cmake`). Its assembly (only for `DobbyInstrument`, which the interface doesn't offer) isn't
+  built on any system: clang-cl doesn't take its syntax, and its CMake would assemble the arm64 files on x86-64 Linux
+  too. Hook, call and unhook are tested on both. Its licence (Apache 2.0) and TinySTL's go in the release's
+  `licenses/dobby`.

@@ -7,6 +7,7 @@
 // Linux, host.yml). Built on demand: cmake --build <build> --target mods_check.
 #include "mods.hpp"
 #include "mods_profile.hpp"
+#include "sha256.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -61,6 +62,7 @@ void run(const char* name, const std::function<std::string(const fs::path&)>& bo
     ps3_setenv("DES_MODS_DIR", "");
     ps3_setenv("PS3_VFS_ROOT", "");
     ps3_setenv("DES_MODS_PROFILE", "");
+    ps3_setenv("DES_PLUGINS", "");
     std::string problem;
     try {
         problem = body(dir);
@@ -820,6 +822,28 @@ x.y = 1
             expect(named, std::to_string(listed.size()) + " listed, or the order is wrong"),
             expect(env("PS3_VFS_MODS") == want, "PS3_VFS_MODS " + env("PS3_VFS_MODS")),
             expect(profile_in_use() == t / "mods" / "soulbrandt.me3", "profile " + utf8(profile_in_use()))});
+    });
+    run("profile_plugins", [](const fs::path& t) {
+        // Three plugins: one the player allowed (its sum in plugins_allowed.txt), one not, one off in the profile.
+        write(t / "mods" / "A" / "menu" / "m.tpf");
+        write(t / "plugins" / "yes.dll", "plugin one");
+        write(t / "plugins" / "no.dll", "plugin two");
+        write(t / "plugins" / "off.dll", "plugin three");
+        write(t / "plugins_allowed.txt", "# allowed\n" + ui::sha256_file(t / "plugins" / "yes.dll") + " yes.dll\n" +
+                                             ui::sha256_file(t / "plugins" / "off.dll") + " off.dll\n");
+        write(t / "mods" / "soulbrandt.me3",
+              "profileVersion = \"v1\"\n[[packages]]\npath = 'A'\n[[natives]]\npath = '" + utf8(t / "plugins" / "no.dll") +
+                  "'\n[[natives]]\npath = '" + utf8(t / "plugins" / "yes.dll") + "'\n[[natives]]\npath = '" +
+                  utf8(t / "plugins" / "off.dll") + "'\nenabled = false\n");
+        apply(t);
+        const std::string first = env("DES_PLUGINS");
+        // The allowed file changed: its sum is another, so it must be allowed again.
+        write(t / "plugins" / "yes.dll", "plugin one, changed");
+        ps3_setenv("DES_PLUGINS", "");
+        apply(t);
+        const std::string second = env("DES_PLUGINS");
+        return all({expect(first == utf8(t / "plugins" / "yes.dll"), "DES_PLUGINS " + first),
+                    expect(second.empty(), "after a change: DES_PLUGINS " + second)});
     });
     run("profile_names", [](const fs::path& t) {
         // Folders elsewhere: two called the same, one given with a '/' at the end, one with the profile's id.

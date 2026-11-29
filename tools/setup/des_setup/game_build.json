@@ -329,6 +329,7 @@
   "/version:0.0",
   "/machine:x64",
   "/MAP:des_game.map",
+  "/OPT:NOICF",
   "/NODEFAULTLIB",
   "/NOENTRY",
   "/MANIFEST:NO",
