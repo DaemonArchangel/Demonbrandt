@@ -837,13 +837,30 @@ x.y = 1
                   utf8(t / "plugins" / "off.dll") + "'\nenabled = false\n");
         apply(t);
         const std::string first = env("DES_PLUGINS");
-        // The allowed file changed: its sum is another, so it must be allowed again.
+        // A plugin that loads keeps the session offline, as a gameplay mod (A alone is a look mod)
+        const bool offline = gameplay_in_use() && gameplay_names() == "the plugin yes.dll";
+        // The allowed file changed: its sum is another, so it must be allowed again. (No reset of DES_PLUGINS in
+        // between: apply knows the last one's value is its own, not one given by hand.)
         write(t / "plugins" / "yes.dll", "plugin one, changed");
-        ps3_setenv("DES_PLUGINS", "");
         apply(t);
         const std::string second = env("DES_PLUGINS");
+        const bool online = !gameplay_in_use();
         return all({expect(first == utf8(t / "plugins" / "yes.dll"), "DES_PLUGINS " + first),
-                    expect(second.empty(), "after a change: DES_PLUGINS " + second)});
+                    expect(offline, "with the plugin: " + gameplay_names()),
+                    expect(second.empty(), "after a change: DES_PLUGINS " + second),
+                    expect(online, "after a change, still gameplay: " + gameplay_names())});
+    });
+    run("plugins_given", [](const fs::path& t) {
+        // DES_PLUGINS set by hand (a test, a developer): loaded without the allowed list, so offline as well
+        write(t / "mods" / "A" / "menu" / "m.tpf");
+        ps3_setenv("DES_PLUGINS", "given.dll");
+        apply(t, "A");
+        const std::string plugins = env("DES_PLUGINS");
+        const bool gameplay = gameplay_in_use() && gameplay_names() == "DES_PLUGINS";
+        ps3_setenv("DES_PLUGINS", "");
+        apply(t, "A");
+        return all({expect(plugins == "given.dll", "DES_PLUGINS " + plugins),
+                    expect(gameplay, "given: " + gameplay_names()), expect(!gameplay_in_use(), "gameplay after")});
     });
     run("profile_names", [](const fs::path& t) {
         // Folders elsewhere: two called the same, one given with a '/' at the end, one with the profile's id.

@@ -28,6 +28,9 @@ bool sGameplay = false;
 bool sFromEnv = false;
 bool sPatchesGiven = false;   // PS3_PATCHES was set by hand, not by apply()
 std::string sPatchesSet;      // what apply() set PS3_PATCHES to
+bool sPluginsGiven = false;   // DES_PLUGINS was set by hand, not by apply()
+std::string sPluginsSet;      // what apply() set DES_PLUGINS to
+std::vector<std::string> sPluginNames;   // the plugins apply() set, by file name
 fs::path sProfile;   // the mod profile apply used, if any
 fs::path sProfileDir;   // the mods folder it was for
 std::optional<mods_profile::Profile> sProfileData;   // what it said, read once at the start
@@ -930,6 +933,20 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
     if (sPatchesGiven)
         std::fprintf(stderr, "[mods] PS3_PATCHES is set: its patches can change anything, so this session stays "
                      "offline (not in seamless co-op)\n");
+    // Plugins likewise: native code can change anything, so a plugin that loads keeps the session offline, whether
+    // the profile's (below) or given by hand (docs/143 section 8)
+    const char* givenPlugins = std::getenv("DES_PLUGINS");
+    sPluginsGiven = givenPlugins && *givenPlugins && sPluginsSet != givenPlugins;
+    sPluginNames.clear();
+    if (!sPluginsGiven && !sPluginsSet.empty()) {   // (a test's second apply: not the last one's plugins)
+        ps3_setenv("DES_PLUGINS", "");
+        sPluginsSet.clear();
+    }
+    if (sPluginsGiven) {
+        sGameplay = true;
+        std::fprintf(stderr, "[mods] DES_PLUGINS is set: a plugin can change anything, so this session stays offline "
+                     "(not in seamless co-op)\n");
+    }
     if (const char* given = std::getenv("PS3_VFS_MODS"); given && *given) {
         // From the environment (a test run): those folders, each read as a mod's root.
         sFromEnv = true;
@@ -1016,8 +1033,15 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
                     continue;
                 }
                 natives.push_back(utf8(n));
+                sPluginNames.push_back(utf8(n.filename()));
             }
-            if (!natives.empty()) ps3_setenv("DES_PLUGINS", join(natives, "|").c_str());
+            if (!natives.empty()) {
+                sPluginsSet = join(natives, "|");
+                ps3_setenv("DES_PLUGINS", sPluginsSet.c_str());
+                sGameplay = true;
+                std::fprintf(stderr, "[mods] a plugin is on (%s): it can change anything, so this session stays "
+                             "offline (not in seamless co-op)\n", join(sPluginNames, ", ").c_str());
+            }
         }
         if (sInUse.empty()) {
             if (!all.empty())
@@ -1078,6 +1102,8 @@ std::string gameplay_names() {
     for (const Mod& m : sInUse)
         if (m.kind == Kind::Gameplay) names.push_back(m.name);
     if (sPatchesGiven) names.push_back("PS3_PATCHES");
+    for (const std::string& n : sPluginNames) names.push_back("the plugin " + n);
+    if (sPluginsGiven) names.push_back("DES_PLUGINS");
     return join(names, ", ");
 }
 

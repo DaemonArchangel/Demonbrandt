@@ -345,13 +345,19 @@ message(STATUS "DES_DEV (developer build, dev cheats): ${DES_DEV}")
 # of CPU and 6.9 GB at its peak with it, 161 s and 2.4 GB without. The code is
 # nearly the same without it: /Zi nudges clang's code generation in a few
 # places (3 of chunk 004's 8,162 functions differ by a byte). DES_DEBUG_INFO=ON
-# compiles with /Zi and links des_boot.pdb, with /OPT:REF,ICF kept on (/DEBUG
-# turns them off) so that it links like the default build.
+# compiles with /Zi and links des_boot.pdb, with /OPT:REF kept on (/DEBUG turns
+# it off) so that it links like the default build.
+#
+# No identical-code folding (/OPT:NOICF), as for des_game: a native plugin's
+# hook on one game function must not land on another with the same code
+# (docs/143 section 8). lld on Linux doesn't fold unless asked.
 option(DES_DEBUG_INFO "Compile des_boot (and the UI) with /Zi and link a PDB" OFF)
 set(DES_DEBUG_FLAGS "")
 if(DES_DEBUG_INFO)
     set(DES_DEBUG_FLAGS /Zi)
-    target_link_options(des_boot PRIVATE /DEBUG /OPT:REF /OPT:ICF)
+    target_link_options(des_boot PRIVATE /DEBUG /OPT:REF /OPT:NOICF)
+elseif(WIN32)
+    target_link_options(des_boot PRIVATE /OPT:NOICF)
 endif()
 #
 # Everything here builds /O2: the lifted PPU chunks, the lifted libsre, and the
@@ -809,7 +815,7 @@ if(DES_SPLIT)
             target_link_options(des_game PRIVATE /OPT:NOICF)
         endif()
         if(DES_DEBUG_INFO AND WIN32)
-            target_link_options(des_game PRIVATE /DEBUG /OPT:REF /OPT:ICF)
+            target_link_options(des_game PRIVATE /DEBUG /OPT:REF /OPT:NOICF)
         endif()
         # des_game.so (des_game.dylib), as the host looks for it (CMake would name it libdes_game.so)
         if(APPLE)
