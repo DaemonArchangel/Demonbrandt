@@ -69,7 +69,8 @@ Everything is in one list, so Up and Down reach it all with a pad.
   starts. A card that differs from this session says "after a restart" until then, and the summary says to restart
   (also when only the order changed), with **Restart now** (section 2b).
 - **The order file:** `mods\load_order.txt` holds the order and which mods are on (section 2a). The Mods window writes
-  it at every change; the game reads it at start.
+  it at every change; the game reads it at start. A mod manager may give a profile in me3's format in its place
+  (section 2c).
 - **The order:** the file's, then the folders it doesn't name, A to Z. When two mods that are on have the same file,
   the higher one gives it. Param files, text and equipment pieces are the exception: they are merged (section 4d).
 - **Same files:** when mods that are on share files, the card of each mod that loses some says which mod is higher in
@@ -115,8 +116,8 @@ alone. The game never writes anywhere else for mods, and never changes a mod's f
   every change.
 - **Online play** is decided from the files, not from anything a mod says about itself (section 3). A mod that changes
   how the game plays keeps the session offline, whatever the manager or the mod's own notes say.
-- **Not read:** a manager's manifest or any other file in the mods folder (other than mod folders and the order
-  file).
+- **Not read:** a manager's manifest or any other file in the mods folder (other than mod folders, the order file
+  and a mod profile, section 2c).
 
 ## 2b. Restart now
 
@@ -140,7 +141,76 @@ is the same restart as Settings' (`menu_pages.cpp`'s `restart_now`), so a second
   under the page say so ("→ Restart now", the pad's or the keyboard's Right) while the list has the focus. Alpha UI
   shows it first among the buttons at the top of the list.
 - **Not shown** when the mods were set when the game started (`DES_MODS` from the environment or pinned in
-  `settings.ini`), as nothing can be changed then.
+  `settings.ini`), or come from a mod profile (section 2c), as nothing can be changed then.
+
+## 2c. A mod profile in me3's format
+
+Mod managers for the later PC games of this series write a mod profile for me3, their mod loader: a small TOML file
+that lists the mods (packages) and their order. Soulbrandt reads the same format, so a manager can give it a profile
+in place of `load_order.txt`.
+
+- **Where:** `mods\soulbrandt.me3`, or the file `DES_MODS_PROFILE` names. When it is there and can be used, it decides
+  which mods are on and their order; `load_order.txt` is not read (and not changed).
+- **The format,** me3's `v1` profile:
+
+  ```toml
+  profileVersion = "v1"
+
+  [[supports]]
+  game = "demonssouls"
+
+  [[packages]]
+  id = "armour"
+  path = 'Armour'      # relative to the profile's folder, or a full path
+
+  [[packages]]
+  id = "textures"
+  path = 'D:\Mods\Textures'
+  load_after = [{ id = "armour", optional = true }]
+
+  [[packages]]
+  path = 'Old Fonts'
+  enabled = false
+
+  [[natives]]
+  path = 'plugins\something.dll'
+  ```
+
+  - **The order is me3's** (the same steps as its code): packages load in the file's order, moved by `load_after` and
+    `load_before`. Each of those names an `id`, with `optional = true` when the other may be missing. A package that
+    is off still takes part in the order, as in me3. Where two packages have the same file, the one that loads
+    **later** gives it, as in me3. The Mods window lists them the other way round, the one that gives a file first, as
+    it does for the order file.
+  - A package without an `id` is named by its full path, as in me3, so another package's `load_after` names it by that
+    path. `enabled = false` keeps it off.
+  - A package may be a folder of the mods folder, or any folder elsewhere. The Mods window shows a folder of the mods
+    folder by its own name, and a folder elsewhere by its `id` (or its folder's name when it has none). Two mods with
+    the same name are told apart with "(2)", "(3)".
+  - A package whose folder isn't there is passed over before the order is worked out, as in me3. The log names it.
+  - The mods folder's folders the profile doesn't name come after, off.
+  - me3's other spellings work too: `[[package]]` for `[[packages]]`, `[[native]]` for `[[natives]]`, and `source` for
+    a package's `path`.
+- **Read once, at the start.** A profile written or changed while the game runs is used from the next start.
+- **Not used:** natives (plugins) are listed in the log, not loaded: Soulbrandt has no plugins yet. Keys me3 has for its
+  own games (`savefile`, `start_online`, `disable_arxan`, `mem_patch`, `debug_properties` and others) are named in the
+  log and passed over.
+- **When it isn't used:**
+  - the profile can't be read: it isn't UTF-8, or it isn't TOML (a key given twice, an escape that isn't one, ...);
+  - it has another `profileVersion`, or lists only other games under `[[supports]]`;
+  - a package has no `path`;
+  - a package must load after or before one that isn't in the profile or whose folder isn't there (not optional);
+  - `load_after` and `load_before` go round in a circle.
+
+  The log says why, and the order file is used as before.
+- **The Mods window** shows the mods as the profile has them, and can't change them: the note says they come from the
+  profile and to change the profile (or remove it) instead. **Restart now** isn't shown.
+- **`DES_MODS` or `PS3_VFS_MODS`** given for a test run (section 6) still win over a profile. With `DES_MODS`, the Mods
+  window lists the mods in the order file's order.
+- **`DES_MODS_PROFILE` naming no file:** the log says so, and the mods folder's `soulbrandt.me3` is used if there is one.
+- **Online play** is decided from the files, as for any mod (section 3).
+- The reader takes the TOML a profile needs: comments, bare, quoted and dotted keys, basic and literal strings,
+  booleans, integers, arrays (over several lines too), inline tables, `[table]` and `[[array of tables]]` (with dotted
+  names too). Not multi-line strings, floats or dates (me3's profile has none).
 
 ## 3. Mods and online play
 
@@ -315,6 +385,7 @@ Tested with published mods:
 |---|---|
 | `DES_MODS=<name>\|<name>` | The mods that are on, in place of the order file's on and off (the order stays the file's). The Mods cards can't change them then, and the summary says so. |
 | `DES_MODS_DIR=<folder>` | Another mods folder (a test's), with its own order file. |
+| `DES_MODS_PROFILE=<file>` | That mod profile (section 2c), in place of the mods folder's `soulbrandt.me3`. |
 | `PS3_VFS_MODS=<folder>\|<folder>` | The mods' game-file folders, given directly, in that order. Neither `DES_MODS` nor the order file is read, and the Mods window says so. |
 | `PS3_FSLOG=1` | Logs every file the game opens, to see what a mod would need to replace. |
 | `DES_MODS_MERGE=0` | Shared files aren't merged (section 4d): the higher mod gives the whole file, and the Mods window shows them as any other shared file (no "(merged)"; the lower mod's card says it's covered). |
@@ -331,7 +402,9 @@ Tested with published mods:
 found, the unusable cases and their reasons (locked files among them), every reason's card text and advice, loose
 files planned and put in place (against a made-up game folder), the order file (read with a byte order mark, CRLF,
 comments, unknown lines and missing folders; written over itself; `DES_MODS` taken over once), shared files and which
-mod covers which (merged param files not counted), and `PS3_VFS_MODS` in the order file's order.
+mod covers which (merged param files not counted), `PS3_VFS_MODS` in the order file's order, and mod profiles (read,
+ordered by `load_after` and `load_before`, the cases that can't be used, packages elsewhere and missing, and a list
+given for a test winning).
 `port/ui/tests/mods_merge_check.cpp` (CI, Windows and Linux) merges made-up files from made-up mods: param values in
 different places, the same value, rows added, removed and renamed, other entries and other layouts taken whole, an
 EDGE DCX written back as DFLT, rows with the same ID; texts by ID; an equipment piece's parts, and the cases taken
