@@ -41,17 +41,31 @@
  *                      first game error, which still gets one table (each heap's
  *                      use at that moment), so a report shows which heap was full
  * DES_MEMSTAT_EVERY=s  the table every s seconds (default 60; 0: only on game errors)
+ *
+ * DES_HEAP_FILL=<heap>:<MB>[,<heap>:<MB>...]   TEST, off by default. At the game's first frame, takes that many MB
+ *                      of each named heap (the names above, LOCAL too) through the game's own allocator, in 1 MB
+ *                      blocks, and keeps them for the session. What the game takes after that lands above them, so
+ *                      with the mods' bigger heaps (des_vram.cpp) a run uses each heap past its PS3 size without
+ *                      needing mods that big. The log says what was taken and what is left; a heap that runs out
+ *                      while being filled stops there. Not for play: a heap filled too far ends in the game's own
+ *                      out-of-memory error.
  */
 #include "ps3emu/ppu_lift.h"
-#include "des_region.h"   /* DES_AT: the running disc's addresses */
+#include "des_region.h"       /* DES_AT: the running disc's addresses */
+#include "des_game_calls.h"   /* the game's alloc and its heap-of-an-address lookup */
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <initializer_list>
 #include <mutex>
 #include <thread>
 
 extern "C" void ds_heap_usage(uint64_t* cur, uint64_t* peak);   /* des_heap.cpp */
+#ifndef PS3_GAME_SPLIT   /* DES_SPLIT: the game DLL's (ps3emu/game_split.h) */
+extern "C" PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
+#endif
 
 namespace {
 
@@ -188,7 +202,132 @@ void run(int every)
     }
 }
 
+/* DES_HEAP_FILL: what is still to take of each heap (bytes; s_heaps' order), and whether any is. Only the game's
+ * frame (des_memstat_frame) reads them after des_memstat_init. */
+constexpr size_t kHeapCount = sizeof s_heaps / sizeof s_heaps[0];
+uint32_t s_fill[kHeapCount] = {};
+bool s_filling = false;
+int s_fill_frames = 0;                    /* frames waited for the heaps to be made */
+constexpr uint32_t kFillBlock = 1u << 20;
+constexpr uint32_t kLocalObject = 0x0C;   /* LOCAL's heap object, from its base (0x01AD6364; [object + 4] = the base) */
+
+/* "MAIN:100,LUA:4": each named heap's MB into s_fill; a name or number that doesn't read is said and skipped. */
+void parse_fill(const char* v)
+{
+    for (const char* p = v; *p;) {
+        const char* end = std::strchr(p, ',');
+        const size_t n = end ? size_t(end - p) : std::strlen(p);
+        const char* colon = static_cast<const char*>(std::memchr(p, ':', n));
+        size_t h = kHeapCount;
+        if (colon)
+            for (h = 0; h < kHeapCount; h++)
+                if (std::strlen(s_heaps[h].name) == size_t(colon - p) && !std::strncmp(s_heaps[h].name, p, colon - p)) break;
+        const long mb = colon ? std::strtol(colon + 1, nullptr, 10) : 0;
+        if (h < kHeapCount && mb > 0 && mb < 4096) {
+            s_fill[h] = uint32_t(mb) << 20;
+            s_filling = true;
+        } else {
+            fprintf(stderr, "[memstat] DES_HEAP_FILL: \"%.*s\" isn't <heap>:<MB> (heaps: MAIN HAVOK HGSYS CORERES FFX MO "
+                            "LUA MENU DEBUG INGAME SERVER NETWORK TEMP LOCAL): skipped\n", int(n), p);
+        }
+        p += n;
+        if (*p == ',') p++;
+    }
+}
+
+/* Calls a game function on the frame's thread with r3.. = a, and returns r3; the registers come back as they were.
+ * The frame runs on the game's TOC, so r2 stays. */
+uint32_t call_game(ppu_context* ctx, void (*fn)(ppu_context*), std::initializer_list<uint32_t> a)
+{
+    uint64_t g[32];
+    double f[32];
+    uint8_t v[32][16];
+    std::memcpy(g, ctx->gpr, sizeof g);
+    std::memcpy(f, ctx->fpr, sizeof f);
+    std::memcpy(v, ctx->vr, sizeof v);
+    const uint64_t lr = ctx->lr, ctr = ctx->ctr;
+    const uint32_t cr = ppu_cr_pack(ctx), xer = ctx->xer;
+    ctx->gpr[1] -= 0x1000;
+    int i = 0;
+    for (uint32_t x : a)
+        if (i < 8) ctx->gpr[3 + i++] = x;
+    fn(ctx);
+    while (g_trampoline_fn) {
+        void (*tf)(void*) = g_trampoline_fn;
+        g_trampoline_fn = nullptr;
+        tf(ctx);
+    }
+    const uint32_t r3 = (uint32_t)ctx->gpr[3];
+    std::memcpy(ctx->gpr, g, sizeof g);
+    std::memcpy(ctx->fpr, f, sizeof f);
+    std::memcpy(ctx->vr, v, sizeof v);
+    ctx->lr = lr, ctx->ctr = ctr, ctx->xer = xer;
+    ppu_cr_unpack(ctx, cr);
+    return r3;
+}
+
+/* Takes s_fill[i] of heap i in 1 MB blocks, each checked to be in the heap's arena. */
+void fill_heap(ppu_context* ctx, size_t i)
+{
+    Heap& h = s_heaps[i];
+    const uint32_t arena = arena_of(h);
+    const uint32_t first = vm_read32(arena + (h.second ? kAtFirst2 : kAtFirst));
+    const uint32_t end = vm_read32(arena + (h.second ? kAtEnd2 : kAtEnd));
+    const uint32_t free0 = vm_read32(arena + (h.second ? kAtFree2 : kAtFree));
+    /* The heap object: LOCAL's is a static beside its base; the others are what the game's free looks up for an
+     * address in their arena (MemMan's table of arena ranges, func_00A36220). */
+    uint32_t heap;
+    if (h.direct) {
+        heap = h.global + kLocalObject;
+        if (vm_read32(heap + 4) != h.global) heap = 0;
+    } else {
+        heap = call_game(ctx, func_00A36220, {first});
+    }
+    if (!guest(heap)) {
+        fprintf(stderr, "[memstat] DES_HEAP_FILL: %s: no heap object found (%08X): not filled\n", h.name, heap);
+        return;
+    }
+    uint32_t taken = 0;
+    const char* why = "done";
+    while (taken < s_fill[i]) {
+        const uint32_t block = call_game(ctx, func_00A941F8, {kFillBlock, heap});   /* operator new(size, heap) */
+        if (!block) {
+            why = "the heap ran out";
+            break;
+        }
+        if (block < first || block >= end) {   /* (not this arena's: the lookup gave another heap) */
+            fprintf(stderr, "[memstat] DES_HEAP_FILL: %s: a block came from outside its arena (%08X, arena "
+                            "%08X-%08X): stopped\n", h.name, block, first, end);
+            why = "stopped";
+            break;
+        }
+        taken += kFillBlock;
+    }
+    const uint32_t free1 = vm_read32(arena + (h.second ? kAtFree2 : kAtFree));
+    fprintf(stderr, "[memstat] DES_HEAP_FILL: %s: took %.0f of %.0f MB (%s); the heap is %.2f MB, %.2f MB free before, "
+                    "%.2f MB free now\n", h.name, mb(taken), mb(s_fill[i]), why, mb(end - first), mb(free0), mb(free1));
+}
+
 }  // namespace
+
+/* The game's frame function (des_dbgmenu.cpp's hook at 0x0001BB38), on its thread: DES_HEAP_FILL, once every heap to
+ * fill is made. */
+extern "C" void des_memstat_frame(ppu_context* ctx)
+{
+    if (!s_filling) return;
+    for (size_t i = 0; i < kHeapCount; i++)
+        if (s_fill[i] && !guest(arena_of(s_heaps[i]))) {
+            if (++s_fill_frames == 600) {   /* (10 s at 60 fps) */
+                fprintf(stderr, "[memstat] DES_HEAP_FILL: %s isn't made after 600 frames: nothing filled\n",
+                        s_heaps[i].name);
+                s_filling = false;
+            }
+            return;
+        }
+    s_filling = false;
+    for (size_t i = 0; i < kHeapCount; i++)
+        if (s_fill[i]) fill_heap(ctx, i);
+}
 
 /* The table now, for the game's error report (des_options.cpp): a full heap ends in one. With DES_MEMSTAT off it is
  * one read at that moment (no thread ran, so no peaks), at the first game error only (the log gets up to 32 of
@@ -208,6 +347,13 @@ extern "C" void des_memstat_report(const char* why)
 
 extern "C" void des_memstat_init(void)
 {
+    if (const char* f = std::getenv("DES_HEAP_FILL"); f && *f) {
+        parse_fill(f);
+        if (s_filling) {
+            set_globals();
+            fprintf(stderr, "[memstat] DES_HEAP_FILL (a test): heaps are filled at the game's first frame\n");
+        }
+    }
     const char* v = std::getenv("DES_MEMSTAT");
     if (!v || (s_level = std::atoi(v)) <= 0) return;
     set_globals();

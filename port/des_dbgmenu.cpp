@@ -49,6 +49,7 @@
 extern "C" PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
 #endif
 extern "C" void ps3_indirect_call(ppu_context* ctx);   /* ppu_loader.cpp: a call to the guest address in CTR */
+extern "C" void des_memstat_frame(ppu_context* ctx);   /* des_memstat.cpp: DES_HEAP_FILL at the game's first frame */
 
 namespace {
 
@@ -293,6 +294,7 @@ extern "C" void des_dbgmenu_hook(ppu_context* ctx, uint32_t addr)
         break;
     }
     case 0x0001BB38u:
+        des_memstat_frame(ctx);   /* DES_HEAP_FILL (a test; nothing when it isn't set) */
         if (s_obj.load(std::memory_order_relaxed)) frame(ctx);
         break;
     case 0x0014422Cu:   /* the frame step's bl GetPadDeviceForIdx(0) has returned the pad device (r3) */
