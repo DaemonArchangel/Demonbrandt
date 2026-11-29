@@ -334,6 +334,24 @@ int main() {
                 "A after: " + a2.problem + ", " + std::to_string(a2.files) + " files"),
             expect(b2.usable() && b2.files == 1, "B after: " + b2.problem)});
     });
+    run("patch_with_loose_files", [&game](const fs::path& t) {   // (docs/143 section 4c: its loose files are kept)
+        game(t);
+        write(t / "L" / "patch.yml", "Version: 1.2\n");
+        write(t / "L" / "Fix" / "c0000.anibnd.dcx");
+        Mod l = read(t / "L");
+        const bool loose = !l.usable() && l.loose && l.patches.size() == 1 && l.kind == Kind::Gameplay;
+        plan(l);
+        const bool planned = l.why == Problem::NotInPlace && l.moves.size() == 1 &&
+                             l.moves[0].to == "chr/c0000/c0000.anibnd.dcx";
+        const std::string e = place(l);
+        const Mod l2 = read(t / "L");
+        return all({expect(loose, "not loose: " + l.problem),
+            expect(planned, "plan: " + l.problem + ", " + std::to_string(l.moves.size()) + " moves"),
+            expect(e.empty() && fs::exists(t / "L" / "patch.yml"), "place: " + e),
+            expect(l2.usable() && l2.root == t / "L" && l2.files == 1 && l2.patches.size() == 1,
+                "after: " + l2.problem + ", " + std::to_string(l2.files) + " files, " +
+                    std::to_string(l2.patches.size()) + " patch files")});
+    });
     run("plan_two_to_one", [&game](const fs::path& t) {   // (a copy kept beside the mod's own file, any folder name)
         game(t);
         write(t / "game" / "PS3_GAME" / "USRDIR" / "facegen" / "facegen.fgbnd");
@@ -560,6 +578,15 @@ int main() {
             expect(m.patches.size() == 2, "patches: " + std::to_string(m.patches.size())),
             expect(m.files == 1 && m.unusedFiles == 0, "the patch file counted as a game file")});
     });
+    run("patch_files_sorted", [](const fs::path& t) {   // (a folder's listing has no set order on Linux)
+        const fs::path usr = t / "S" / "PS3_GAME" / "USRDIR";
+        write(usr / "menu" / "m.tpf");
+        for (const char* name : {"c_patch.yml", "a_patch.yml", "patch.yml", "b_patch.yml"}) write(usr / name);
+        const Mod m = read(t / "S");
+        std::vector<std::string> want;
+        for (const char* name : {"a_patch.yml", "b_patch.yml", "c_patch.yml", "patch.yml"}) want.push_back(utf8(usr / name));
+        return expect(m.patches == want, "patches: " + join(m.patches, ", "));
+    });
     run("apply_patches", [](const fs::path& t) {
         ps3_setenv("PS3_PATCHES", "");
         write(t / "mods" / "P" / "patch.yml");
@@ -567,19 +594,29 @@ int main() {
         write(t / "mods" / "Q" / "imported_patch.yml");
         apply(t, "P|Q");
         const std::string patches = env("PS3_PATCHES"), roots = env("PS3_VFS_MODS");
+        const bool used = in_use().size() == 2 && gameplay_in_use();
+        apply(t, "Q");   // (a second apply: the first one's files go)
+        const std::string again = env("PS3_PATCHES");
         ps3_setenv("PS3_PATCHES", "");
-        return all({expect(in_use().size() == 2, "in use"), expect(gameplay_in_use(), "not gameplay"),
-            expect(patches == utf8(t / "mods" / "P" / "patch.yml") + "|" + utf8(t / "mods" / "Q" / "imported_patch.yml"),
+        // (P is the higher mod: its file last, as the runtime applies them in order and a later file wins)
+        return all({expect(used, "in use, or not gameplay"),
+            expect(patches == utf8(t / "mods" / "Q" / "imported_patch.yml") + "|" + utf8(t / "mods" / "P" / "patch.yml"),
                 "PS3_PATCHES " + patches),
-            expect(roots == utf8(t / "mods" / "Q"), "PS3_VFS_MODS " + roots)});
+            expect(roots == utf8(t / "mods" / "Q"), "PS3_VFS_MODS " + roots),
+            expect(again == utf8(t / "mods" / "Q" / "imported_patch.yml"), "PS3_PATCHES again " + again)});
     });
     run("apply_patches_given", [](const fs::path& t) {
         ps3_setenv("PS3_PATCHES", "given.yml");
         write(t / "mods" / "P" / "patch.yml");
         apply(t, "P");
         const std::string patches = env("PS3_PATCHES");
+        const bool gameplay = gameplay_in_use();
+        apply(t / "nothing");   // (no mods at all: given by hand, still a gameplay mod's rule)
+        const bool alone = gameplay_in_use() && gameplay_names() == "PS3_PATCHES";
         ps3_setenv("PS3_PATCHES", "");
-        return expect(patches == "given.yml", "PS3_PATCHES " + patches);
+        apply(t / "nothing");
+        return all({expect(patches == "given.yml", "PS3_PATCHES " + patches), expect(gameplay, "not gameplay"),
+            expect(alone, "given alone: " + gameplay_names()), expect(!gameplay_in_use(), "gameplay after")});
     });
 
     // ---- Param files two mods have: merged (mods_merge.cpp), so not "covered" ----

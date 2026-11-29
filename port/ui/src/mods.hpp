@@ -154,16 +154,18 @@ std::vector<Overlap> overlaps(const std::vector<Mod>& mods);
 
 // At start, before the network knobs: the enabled mods become PS3_VFS_MODS, in their order, unless the environment
 // set it (a test run: its folders are then read as mods are). The order file says which are on, or `enabledList` (a
-// DES_MODS given in the environment) when there is one. Logs what is on.
+// DES_MODS given in the environment) when there is one. Their patch files become PS3_PATCHES, the lowest mod's first
+// (the runtime applies them in order, so the higher mod's patch wins), unless it was set by hand. Logs what is on.
 void apply(const std::filesystem::path& dataDir, const std::optional<std::string>& enabledList = std::nullopt);
 
 // This session's mods, as apply found them, in their order.
 const std::vector<Mod>& in_use();
-// A gameplay mod is in use: this session stays offline.
+// A gameplay mod is in use, or PS3_PATCHES was set by hand (its patches can change anything): this session stays
+// offline.
 bool gameplay_in_use();
 // PS3_VFS_MODS was set when the game started (a test run), so the order file was not read.
 bool from_environment();
-// The gameplay mods in use, by name, separated by ", ".
+// The gameplay mods in use, by name, separated by ", ", and "PS3_PATCHES" when it was set by hand.
 std::string gameplay_names();
 // One line for reports: "none", or "2: Texture Pack (look, 120 files), Rebalance (gameplay, 3 files)".
 std::string summary();

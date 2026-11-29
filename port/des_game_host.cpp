@@ -78,8 +78,7 @@ extern "C" int ps3_game_title_loaded(const void* func_table, uint64_t count)
             any = true;
         }
     }
-    g_des_region = static_cast<uint8_t>(r);
-    des_patch_guard_install();   /* (the program loads next: its patches are checked against this disc's addresses) */
+    g_des_region = static_cast<uint8_t>(r);   /* (the program loads next: des_region.cpp's patch guard reads it) */
     if (!any)
         std::fprintf(stderr, "[des_game] the game DLL is no disc's lift: of %d calls, %d at the US addresses, %d at the "
                      "European ones, %d at the Japanese ones, %d at the Asian ones%c",

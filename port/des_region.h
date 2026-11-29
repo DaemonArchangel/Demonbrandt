@@ -114,9 +114,8 @@ inline uint32_t des_region_addr(uint32_t us)
 }
 
 /* Mods' program patches (ps3recomp ppu_patch.h, docs/143 section 4c): none is applied where it writes over an
- * address the port uses (port/regions/), which its own code reads or changes. des_region.cpp; installed once the
- * disc is known, before the program loads. */
-void des_patch_guard_install();
+ * address the port uses (port/regions/), which its own code reads or changes. des_region.cpp's guard, installed as
+ * the program starts in every build; it reads the disc when the program loads. */
 
 /* ppu_register_function at the running disc's address of a US address. */
 extern "C" void ppu_register_function(uint64_t addr, void (*fn)(struct ppu_context*));
