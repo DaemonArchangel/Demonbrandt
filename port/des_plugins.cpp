@@ -147,6 +147,8 @@ bool load(const std::string& path)
     const int wn = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
     std::wstring w(wn > 0 ? size_t(wn) : 0, L'\0');
     if (wn > 0) MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, &w[0], wn);
+    for (wchar_t& c : w)   /* (the LOAD_LIBRARY_SEARCH flags want backslashes) */
+        if (c == L'/') c = L'\\';
     HMODULE m = LoadLibraryExW(w.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if (!m) {
         std::fprintf(stderr, "[plugin] %s: can't be loaded (Windows error %lu)\n", path.c_str(), GetLastError());
