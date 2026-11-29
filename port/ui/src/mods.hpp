@@ -114,6 +114,11 @@ bool gameplay_file(const std::string& rel);
 // doesn't have whose name ends in a way none of the game's files does ("param/x.parambnd.dcx.bak"). Yes: everything
 // else, files beside the game's folders included (not known). No folder names are listed: the game's own files decide.
 bool game_opens(const std::string& rel);
+
+// Whether two mods' copies of a file (below USRDIR, '/', any case) are merged at start (mods_merge.cpp) rather than
+// the first one's used whole: a param file the game has (param/.../*.parambnd, *.parambnd.dcx, *.param), when the
+// game's own files are known (PS3_VFS_ROOT).
+bool merged_file(const std::string& rel);
 // The Mods window's note on a mod's files that the game never opens (Mod::unused); "" when it has none.
 std::string unused_note(const Mod& mod);
 
@@ -127,11 +132,13 @@ void plan(Mod& mod);
 std::string place(const Mod& mod);
 
 // "file" lines for the files that two or more of these mods have, each with the mods that have it, the first
-// (the one that gives the file) first. At most `max` lines.
+// (the one that gives the file) first, and " (merged)" after a file whose copies are merged (merged_file). At most
+// `max` lines.
 std::vector<std::string> conflicts(const std::vector<Mod>& mods, std::size_t max = 20);
 
 // The same, by mod: each mod some of whose files an earlier mod also has ("covered" by it, since the earlier one
-// gives them), with the earlier mod and how many files. In the mods' order.
+// gives them), with the earlier mod and how many files. In the mods' order. Merged files don't count: the Mods window
+// adds the values that clashed in them at the last start (mods_merge::last_clashes).
 struct Overlap {
     std::string covered, by;
     std::size_t files = 0;

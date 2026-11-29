@@ -1,0 +1,59 @@
+#pragma once
+// Gameplay mods that change the same param file (mods_merge.cpp, docs/184 stage 7): each mod's changes against the
+// disc's file, merged value by value, so two mods that change different weapons, or different values of one weapon,
+// both work. Where two change the same value, the one higher in the order gives it, as it gives a whole file today.
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace ui::mods_merge {
+
+using Bytes = std::vector<std::uint8_t>;
+
+// The merged files' folder: DES_MODS_MERGE_DIR, else <data folder>\mod_merged; empty when nothing is kept.
+std::filesystem::path folder();
+
+// For the mods in use (mods::in_use): each param file that two or more of them have and the disc has too, merged
+// into folder()\files, which goes first in PS3_VFS_MODS. Logs what was merged and each value two mods change.
+// Nothing with DES_MODS_MERGE=0 (the first mod's file, whole, as before).
+void run();
+
+// A param's layout, from the disc's PARAMDEFs: each field's place in a row, by the param's type
+// ("EQUIP_PARAM_WEAPON_ST").
+struct Field {
+    std::string name;
+    std::uint32_t at = 0, size = 0;
+};
+using Layouts = std::map<std::string, std::vector<Field>>;
+// From the disc's paramdef archive (paramdef/paramdef.paramdefbnd.dcx, or a BND3 of PARAMDEFs, or one PARAMDEF).
+bool read_layouts(const Bytes& file, Layouts& out);
+
+// A value that two mods change, and which one's is kept.
+struct Clash {
+    std::size_t kept = 0, lost = 0;   // the mods' places in the list given to merge()
+    std::string file;                 // the entry in the archive ("EquipParamWeapon.param"), or "" for a loose file
+    std::uint32_t row = 0;            // the row's ID
+    std::string what;                 // the field ("attackBasePhysics"), "the row" or "the whole file" (a row's name,
+                                      // which the game doesn't read, is the first mod's that changes it, no clash)
+};
+struct Result {
+    Bytes out;                      // the merged file, packed as a DFLT DCX when the disc's is a DCX
+    std::vector<std::size_t> used;  // per mod: how many of its changes the merged file has
+    std::vector<Clash> clashes;
+    std::string error;              // why nothing was merged ("" when out is the merged file)
+};
+// One file: the disc's and each mod's (in the mods' order, the first highest), as they are on disk (DCX or not).
+bool merge(const Bytes& disc, const std::vector<Bytes>& mods, const Layouts& layouts, Result& r);
+
+// The pairs of mods whose values clashed at the last start (from folder()\clashes.txt): the mod that lost some,
+// the one that kept them, how many. For the Mods window's "replaced by" note.
+struct Pair {
+    std::string lost, kept;
+    std::size_t values = 0;
+};
+std::vector<Pair> last_clashes();
+
+}  // namespace ui::mods_merge

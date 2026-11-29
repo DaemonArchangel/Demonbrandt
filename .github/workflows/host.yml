@@ -389,6 +389,14 @@ jobs:
           cmake --build build/host --target mods_check
           build/host/ui/mods_check.exe
 
+      # mods_merge.cpp on its own (port/ui/tests/mods_merge_check.cpp): made-up param files merged from made-up mods,
+      # value by value (docs/143 section 4d). Linux runs it below.
+      - name: Mods' param files merged
+        shell: bash
+        run: |
+          cmake --build build/host --target mods_merge_check
+          build/host/ui/mods_merge_check.exe
+
       # The menus' keys on their own (port/ui/tests/input_map_check.cpp): a pad's buttons as keys with the menu
       # chord's rule, each key's command in the F1 menu, what is held, the prompts' buttons. Linux runs it below.
       - name: The menus' keys
@@ -968,6 +976,12 @@ jobs:
         run: |
           cmake --build build/host --target mods_check
           build/host/ui/mods_check
+
+      # Mods' param files merged, as on Windows above.
+      - name: Mods' param files merged
+        run: |
+          cmake --build build/host --target mods_merge_check
+          build/host/ui/mods_merge_check
 
       # The menus' keys, as on Windows above.
       - name: The menus' keys
