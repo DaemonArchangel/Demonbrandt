@@ -155,13 +155,31 @@ bool junk_file(const std::string& lowRel, const std::string& lowName) {
     return one_of(lowName, kJunkNames) || lowRel.find("__macosx/") != std::string::npos;
 }
 
-// A file locked as on the PS3 (an NPD container, as the game's .sdat files are). This version reads unlocked files
-// only: setup unlocks the game's own, never a mod's.
-bool locked_file(const fs::path& p, const std::string& low) {
-    if (!ends_with(low, ".sdat") && !ends_with(low, ".edat")) return false;
+// Whether the file starts as an NPD container does (the game's locked .sdat and .edat files).
+bool npd_file(const fs::path& p) {
     std::ifstream f(p, std::ios::binary);
     char magic[4] = {};
     return f.read(magic, 4) && std::memcmp(magic, "NPD", 4) == 0;
+}
+
+// A file locked as on the PS3 (an NPD container, as the game's .sdat files are), with no plain copy beside it. This
+// version reads unlocked files only: setup unlocks the game's own, never a mod's. A mod's plain copy, "<name>" beside
+// "<name>.sdat", counts when it is the size the locked file's header gives (the plaintext's, big-endian at 0x88) and
+// isn't locked itself: the runtime then gives the game that copy (ps3recomp edat_mod_plain_copy, in its mods
+// overlay), as the disc's own plain twins are its locked files' contents.
+bool locked_file(const fs::path& p, const std::string& low) {
+    if (!ends_with(low, ".sdat") && !ends_with(low, ".edat")) return false;
+    std::ifstream f(p, std::ios::binary);
+    unsigned char hdr[0x90] = {};
+    if (!f.read(reinterpret_cast<char*>(hdr), 4) || std::memcmp(hdr, "NPD", 4) != 0) return false;
+    if (!f.read(reinterpret_cast<char*>(hdr) + 4, sizeof hdr - 4)) return true;
+    std::uint64_t size = 0;
+    for (int i = 0x88; i < 0x90; ++i) size = (size << 8) | hdr[i];
+    fs::path plain = p;
+    plain.replace_extension();
+    std::error_code ec;
+    const bool copy = fs::is_regular_file(plain, ec) && fs::file_size(plain, ec) == size && !ec && !npd_file(plain);
+    return !copy;
 }
 
 // The room a file takes in the game's file loader, which holds a whole file at once (docs/59 1.5): a DCX's unpacked
