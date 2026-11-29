@@ -453,9 +453,11 @@ bool game_opens(const std::string& relIn) {
 
 bool merged_file(const std::string& relIn) {
     const std::string rel = lower(relIn);
-    if (!starts_with(rel, "param/") ||
-        !(ends_with(rel, ".parambnd") || ends_with(rel, ".parambnd.dcx") || ends_with(rel, ".param")))
-        return false;
+    const bool params = starts_with(rel, "param/") &&
+                        (ends_with(rel, ".parambnd") || ends_with(rel, ".parambnd.dcx") || ends_with(rel, ".param"));
+    const bool text = starts_with(rel, "msg/") && (ends_with(rel, ".msgbnd") || ends_with(rel, ".msgbnd.dcx"));
+    const bool parts = starts_with(rel, "parts/") && (ends_with(rel, ".partsbnd") || ends_with(rel, ".partsbnd.dcx"));
+    if (!params && !text && !parts) return false;
     std::lock_guard<std::mutex> lock(sGameLock);
     return game_files().paths.count(rel) != 0;   // (merged against the game's file: a new file isn't)
 }

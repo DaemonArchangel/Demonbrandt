@@ -10,6 +10,7 @@
 #include "mods_merge.hpp"
 #include "report.hpp"
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -179,7 +180,8 @@ Bytes edge(const Bytes& plain) {
     d.insert(d.end(), {'D', 'C', 'A', 0});
     add32(d, 0x70 + 16 - 0x44);   // (the data, after the one-chunk table)
     d.insert(d.end(), {'E', 'g', 'd', 'T'});
-    for (std::uint32_t v : {0x00010100u, 0x24u, 0x10u, 0x10000u, std::uint32_t(plain.size()), 0x24u + 16u, 1u, 0x100000u})
+    for (std::uint32_t v :
+         {0x00010100u, 0x24u, 0x10u, 0x10000u, std::uint32_t(plain.size()), 0x24u + 16u, 1u, 0x100000u})
         add32(d, v);
     for (std::uint32_t v : {0u, 0u, std::uint32_t(plain.size()), 0u}) add32(d, v);
     d.insert(d.end(), plain.begin(), plain.end());
@@ -330,7 +332,8 @@ int main() {
         const Result r = run_merge(edge(disc), {a, b});
         const Bytes want =
             archive(param(with(with(kDisc, 10, [](R& r) { r.d = 41; }), 30, [](R& r) { r.d = 42; })));
-        check(r.error.empty() && undflt(r.out) == want, "an EDGE DCX from the disc, written back as a DFLT DCX " + r.error);
+        check(r.error.empty() && undflt(r.out) == want,
+              "an EDGE DCX from the disc, written back as a DFLT DCX " + r.error);
     }
     {   // a loose PARAM, and rows with the same ID (each found by which one it is)
         const std::vector<R> dup = {{1, 1, 1, 1, 1, "x"}, {1, 2, 2, 2, 2, "y"}, {2, 3, 3, 3, 3, "z"}};
@@ -357,13 +360,97 @@ int main() {
         check(r.error.empty() && r.out == want, "an entry only a mod has: added " + r.error);
     }
     {   // a mod's file that isn't an archive: nothing merged, and why
-        const Result r = run_merge(disc, {archive(discParam), Bytes{'n', 'o'}});
+        const Result r = run_merge(disc, {archive(param(with(kDisc, 10, [](R& r) { r.c = 1; }))), Bytes{'n', 'o'}});
         check(!r.error.empty() && r.out.empty(), "a mod's file that isn't an archive: not merged (" + r.error + ")");
     }
-    {   // nothing changed: the disc's archive, written again
+    {   // nothing changed: the first mod's, whole
         const Result r = run_merge(disc, {disc, disc});
-        check(r.error.empty() && r.out == disc && r.used == std::vector<std::size_t>{0, 0},
-              "mods with the disc's own file: the disc's");
+        check(r.error.empty() && r.whole == 0 && r.out == disc, "mods with the disc's own file: the first's, whole");
+    }
+    {   // a copy of the disc's file above a mod that changes it: the one that changes it, whole, as it is
+        const Bytes b = edge(archive(param(with(kDisc, 10, [](R& r) { r.c = 9; }))));
+        const Result r = run_merge(disc, {disc, b});
+        check(r.error.empty() && r.whole == 1 && r.out == b && !r.why.empty(),
+              "a copy of the disc's file doesn't hide another mod's (" + r.why + ")");
+    }
+
+    // ---- Other archives: text by ID, other entries whole when no two change the same ----
+    const auto u16 = [](const std::string& s) {
+        Bytes b;
+        for (const char c : s) b.insert(b.end(), {0, std::uint8_t(c)});
+        return b;
+    };
+    // An FMG as the disc's: texts by ID (an empty string: no text), in groups of IDs one after the other.
+    const auto fmg = [&](const std::vector<std::pair<std::uint32_t, std::string>>& texts) {
+        std::vector<std::array<std::uint32_t, 3>> groups;
+        for (std::size_t k = 0; k < texts.size(); k++)
+            if (!groups.empty() && groups.back()[2] + 1 == texts[k].first) groups.back()[2] = texts[k].first;
+            else groups.push_back({std::uint32_t(k), texts[k].first, texts[k].first});
+        Bytes f = {0, 1, 0, 0};
+        add32(f, 0);
+        f.insert(f.end(), {1, 0xFF, 0, 0});
+        const std::size_t offs = 0x1C + groups.size() * 12;
+        add32(f, std::uint32_t(groups.size()));
+        add32(f, std::uint32_t(texts.size()));
+        add32(f, std::uint32_t(offs));
+        add32(f, 0);
+        for (const auto& g : groups)
+            for (std::uint32_t v : g) add32(f, v);
+        std::size_t at = offs + texts.size() * 4;
+        for (const auto& [id, s] : texts) {
+            add32(f, s.empty() ? 0u : std::uint32_t(at));
+            if (!s.empty()) at += s.size() * 2 + 2;
+        }
+        for (const auto& [id, s] : texts)
+            if (!s.empty()) {
+                const Bytes w = u16(s);
+                f.insert(f.end(), w.begin(), w.end());
+                f.insert(f.end(), {0, 0});
+            }
+        f.resize((f.size() + 3) & ~std::size_t(3), 0);
+        put32(f, 4, std::uint32_t(f.size()));
+        return f;
+    };
+    const std::vector<std::pair<std::uint32_t, std::string>> kTexts = {{1, "Club"}, {2, "Axe"}, {3, ""}, {10, "Ring"}};
+    const auto texts = [&](std::vector<std::pair<std::uint32_t, std::string>> t) {
+        return bnd({{"N:\\DemonsSoul\\data\\Msg\\item.fmg", fmg(t)},
+                    {"N:\\DemonsSoul\\data\\Msg\\menu.fmg", fmg(kTexts)}});
+    };
+    {   // texts: different IDs from two mods, the same ID (a clash), one removed, one added
+        auto a = kTexts, b = kTexts;
+        a[0].second = "Big club";
+        a[1].second = "Axe A";
+        b[1].second = "Axe B";
+        b[3].second = "Ring B";
+        b.erase(b.begin() + 2);              // (ID 3 removed)
+        b.push_back({11, "New"});
+        const Result r = run_merge(texts(kTexts), {texts(a), texts(b)});
+        const Bytes want = texts({{1, "Big club"}, {2, "Axe A"}, {10, "Ring B"}, {11, "New"}});
+        check(r.error.empty() && r.whole == std::size_t(-1) && r.out == want && r.clashes.size() == 1 &&
+                  r.clashes[0].what == "its text" && r.clashes[0].row == 2 && r.clashes[0].kept == 0,
+              "texts by ID: both mods', the same ID the first's " + r.error + r.why + clashes(r));
+    }
+    const auto piece = [&](const Bytes& model, const Bytes& tex, const char* extra = nullptr) {
+        std::vector<E> e = {{"N:\\parts\\bd_m_1000.flver", model}, {"N:\\parts\\bd_m_1000.tpf", tex}};
+        if (extra) e.push_back({extra, {'e'}});
+        return bnd(e);
+    };
+    const Bytes m0 = {'m', '0'}, t0 = {'t', '0'};
+    {   // an equipment piece: one mod's model, another's textures: both
+        const Result r = run_merge(piece(m0, t0), {piece({'m', 'A'}, t0), piece(m0, {'t', 'B'})});
+        check(r.error.empty() && r.whole == std::size_t(-1) && r.out == piece({'m', 'A'}, {'t', 'B'}),
+              "an archive: one mod's model, another's textures " + r.error + r.why);
+    }
+    {   // the same entry changed by two: the first's whole file
+        const Bytes a = piece({'m', 'A'}, {'t', 'A'});
+        const Result r = run_merge(piece(m0, t0), {a, piece(m0, {'t', 'B'})});
+        check(r.error.empty() && r.whole == 0 && r.out == a,
+              "an archive: one entry changed by two: whole (" + r.why + ")");
+    }
+    {   // a mod that adds (or swaps) an entry: the first that changes the file, whole
+        const Bytes b = piece(m0, t0, "N:\\parts\\bd_f_1000.flver");
+        const Result r = run_merge(piece(m0, t0), {piece(m0, {'t', 'A'}), b});
+        check(r.error.empty() && r.whole == 0, "an archive a mod adds an entry to: whole (" + r.why + ")");
     }
 
     std::printf("mods_merge_check: %d passed, %d failed\n", g_passed, g_failed);

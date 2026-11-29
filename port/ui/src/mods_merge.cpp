@@ -1,22 +1,27 @@
-// Written for Demon's Souls. Gameplay mods that change the same param file (docs/184 stage 7): until now the first
-// mod in the order gave the whole file, so a second mod's weapon changes were lost when the first changed armour in
-// the same archive. Now each mod's file is compared with the disc's, value by value, and the changes of all of them
-// go into one merged file.
+// Written for Demon's Souls. Mods that change the same file (docs/184 stage 7): until now the first mod in the order
+// gave the whole file, so a second mod's weapon changes were lost when the first changed armour in the same param
+// archive, and its item names when the first changed other items' text. Now each mod's file is compared with the
+// disc's, and the changes of all of them go into one merged file.
 //
-// At each start, for the mods in use (mods.cpp's in_use), each param file (mods::merged_file: param/.../*.parambnd,
-// *.parambnd.dcx, *.param, when the disc has it) that two or more of them have:
-//   - the disc's file and each mod's are read (a DCX unpacked, DFLT or EDGE);
+// At each start, for the mods in use (mods.cpp's in_use), each file mods::merged_file names (param files, text
+// archives and equipment pieces the disc has) that two or more of them have:
+//   - the disc's file and each mod's are read (a DCX unpacked, DFLT or EDGE). A mod whose file is the disc's doesn't
+//     count: it can't hide another mod's file any more;
 //   - in a param archive (a BND3), each entry the mods change is merged on its own. A PARAM is merged by row and by
 //     value, with the layouts of the disc's PARAMDEFs (paramdef/paramdef.paramdefbnd.dcx): a row is found by its ID
 //     (and, for an ID the file has twice, which one), and a value is one field of the row. Rows a mod adds are added,
 //     rows it removes removed. Any other entry, or a PARAM whose layout isn't the disc's, is taken whole;
-//   - where two mods change the same value differently, the one higher in the order gives it (as it gives a whole
-//     file when files aren't merged), and the log names the value;
+//   - in a text archive, each FMG is merged by text ID; in an equipment piece (a model and its textures), each entry
+//     is taken from the mod that changes it. Only as far as that is safe: when a mod adds or removes entries (one that
+//     swaps a model for another), or two change the same entry that isn't text, the first mod that changes the file
+//     gives it whole;
+//   - where two mods change the same value or text differently, the one higher in the order gives it (as it gives a
+//     whole file when files aren't merged), and the log names it;
 //   - rows stay in the disc's order, and new rows go where their ID sorts when the disc's rows are sorted;
 //   - the merged file is written to <data folder>\mod_merged\files (laid out as USRDIR is), packed as a DFLT DCX when
 //     the disc's is a DCX (the game reads DFLT, docs/185 8.5), and that folder goes first in PS3_VFS_MODS.
-// A file that can't be merged (a mod's isn't a param file) is left to the first mod, whole, as before, with a log
-// line. Files of the folder that this start doesn't write are removed.
+// A file that can't be merged is left to the first mod, whole, as before, with a log line. Files of the folder that
+// this start doesn't write are removed.
 //
 // Knobs: DES_MODS_MERGE=0 leaves every file to the first mod, whole; DES_MODS_MERGE_DIR=<folder> keeps the merged
 // files elsewhere (a test's).
@@ -27,6 +32,7 @@
 #include "report.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -255,11 +261,12 @@ std::string base_name(const std::string& name) {
 }
 
 // ---- PARAM (the PS3's: big-endian) ----
-// 0x00 the end of the rows' data, rounded up to 16 (in all but one of the disc's: not rounded); 0x04 (16 bits) where the data starts; 0x06, 0x08 (16 bits each,
-// kept); 0x0A (16 bits) the row count; 0x0C the type (32 bytes); 0x2C 0xFF (big-endian) and three bytes kept. Then
-// per row its ID, its data's offset and its name's offset (0: none), 32 zero bytes, the rows' data one after the
-// other, the names (NUL-ended, in the rows' order) and zeros as many as the rounding at 0x00 adds. A merged file is
-// written as the disc's (rounded or not), and the disc's own PARAMs come out byte for byte.
+// 0x00 the end of the rows' data, rounded up to 16 (in all but one of the disc's: not rounded); 0x04 (16 bits)
+// where the data starts; 0x06, 0x08 (16 bits each, kept); 0x0A (16 bits) the row count; 0x0C the type (32 bytes);
+// 0x2C 0xFF (big-endian) and three bytes kept. Then per row its ID, its data's offset and its name's offset (0:
+// none), 32 zero bytes, the rows' data one after the other, the names (NUL-ended, in the rows' order) and zeros as
+// many as the rounding at 0x00 adds. A merged file is written as the disc's (rounded or not), and the disc's own
+// PARAMs come out byte for byte.
 
 struct Row {
     std::uint32_t id = 0;
@@ -363,7 +370,79 @@ bool paramdef_read(const Bytes& d, Layouts& out) {
     return true;
 }
 
+// ---- FMG (the PS3's text, version 0: big-endian, UTF-16) ----
+// 0x00 0, 1 (big-endian), 0 (version), 0; 0x04 the file's size; 0x08 1, 0xFF, 0, 0; 0x0C the group count; 0x10 the
+// string count; 0x14 where the string offsets are; 0x18 (kept). Then per group (a run of IDs one after the other) the
+// index of its first string, its first ID and its last; the strings' offsets (0: none); the strings, each ending in a
+// 16-bit 0, in the IDs' order; zeros to a 4-byte boundary. The disc's come out byte for byte.
+
+struct Text {
+    std::uint32_t id = 0;
+    bool none = false;   // an ID with no string
+    Bytes s;             // without its ending
+};
+
+bool is_fmg(const Bytes& f) {
+    return f.size() >= 0x1C && f[0] == 0 && f[1] == 1 && f[2] == 0 && f[8] == 1 && f[9] == 0xFF &&
+           be32(f, 4) == f.size();
+}
+
+bool fmg_read(const Bytes& f, std::vector<Text>& out) {
+    if (!is_fmg(f)) return false;
+    const std::size_t groups = be32(f, 0x0C), strings = be32(f, 0x10), offs = be32(f, 0x14);
+    if (0x1C + groups * 12 > f.size() || offs + strings * 4 > f.size()) return false;
+    out.clear();
+    for (std::size_t g = 0; g < groups; g++) {
+        const std::size_t at = 0x1C + g * 12, first = be32(f, at), lo = be32(f, at + 4), hi = be32(f, at + 8);
+        if (hi < lo || first + (hi - lo) >= strings) return false;
+        for (std::size_t k = 0; k <= hi - lo; k++) {
+            Text t;
+            t.id = std::uint32_t(lo + k);
+            const std::size_t s = be32(f, offs + (first + k) * 4);
+            t.none = s == 0;
+            if (!t.none) {
+                std::size_t e = s;
+                while (e + 1 < f.size() && (f[e] || f[e + 1])) e += 2;
+                if (e + 1 >= f.size()) return false;
+                t.s.assign(f.begin() + s, f.begin() + e);
+            }
+            out.push_back(std::move(t));
+        }
+    }
+    return true;
+}
+
+// The texts in ID order; `like` the file whose header bytes are kept.
+Bytes fmg_write(const std::vector<Text>& texts, const Bytes& like) {
+    std::vector<std::array<std::uint32_t, 3>> groups;
+    for (std::size_t k = 0; k < texts.size(); k++)
+        if (!groups.empty() && groups.back()[2] + 1 == texts[k].id) groups.back()[2] = texts[k].id;
+        else groups.push_back({std::uint32_t(k), texts[k].id, texts[k].id});
+    const std::size_t offs = 0x1C + groups.size() * 12, data = offs + texts.size() * 4;
+    Bytes out(like.begin(), like.begin() + 0x1C);
+    put32(out, 0x0C, std::uint32_t(groups.size()));
+    put32(out, 0x10, std::uint32_t(texts.size()));
+    put32(out, 0x14, std::uint32_t(offs));
+    for (const auto& g : groups)
+        for (std::uint32_t v : g) add32(out, v);
+    std::size_t at = data;
+    for (const Text& t : texts) {
+        add32(out, t.none ? 0u : std::uint32_t(at));
+        if (!t.none) at += t.s.size() + 2;
+    }
+    for (const Text& t : texts)
+        if (!t.none) {
+            out.insert(out.end(), t.s.begin(), t.s.end());
+            out.insert(out.end(), {0, 0});
+        }
+    out.resize((out.size() + 3) & ~std::size_t(3), 0);
+    put32(out, 4, std::uint32_t(out.size()));
+    return out;
+}
+
 // ---- Merging ----
+
+constexpr const char* kCopies = "the others' copies are the disc's";
 
 struct Merger {
     const Layouts& layouts;
@@ -420,7 +499,8 @@ struct Merger {
         const std::map<Key, std::size_t> discKeys = keys(disc);
 
         Param merged = disc;
-        std::vector<std::size_t> owner(disc.rows.size() * (nf + 1), none);   // per row: each field's mod, then its name's
+        // Per row: each field's mod, then its name's.
+        std::vector<std::size_t> owner(disc.rows.size() * (nf + 1), none);
         std::vector<std::size_t> removedBy(disc.rows.size(), none);
         std::map<Key, std::pair<std::size_t, Row>> added;   // rows the disc doesn't have: the mod that gave each
         std::vector<Key> addedOrder;
@@ -516,7 +596,53 @@ struct Merger {
         return param_write(merged, out);
     }
 
-    // One entry or loose file: a PARAM merged by value, anything else taken whole.
+    // One FMG: by ID, a text the first mod's that changes it, added or removed as the mods do. False when one of the
+    // mods' isn't an FMG.
+    bool text(const Bytes& discBytes, const std::vector<std::pair<std::size_t, const Bytes*>>& mods, Bytes& out) {
+        std::vector<Text> disc;
+        if (!fmg_read(discBytes, disc)) return false;
+        std::map<std::uint32_t, Text> merged;
+        std::map<std::uint32_t, std::size_t> owner;   // the mod that gave each ID's text (or removed it)
+        for (const Text& t : disc) merged.emplace(t.id, t);
+        const std::map<std::uint32_t, Text> base = merged;
+        std::set<std::uint32_t> removed;
+        for (const auto& [m, data] : mods) {
+            if (*data == discBytes) continue;
+            std::vector<Text> theirs;
+            if (!fmg_read(*data, theirs)) return false;
+            std::set<std::uint32_t> has;
+            for (const Text& t : theirs) {
+                has.insert(t.id);
+                const auto b = base.find(t.id);
+                if (b != base.end() && b->second.none == t.none && b->second.s == t.s) continue;   // (unchanged)
+                const auto o = owner.find(t.id);
+                if (o == owner.end()) {
+                    merged[t.id] = t;
+                    owner[t.id] = m;
+                    r.used[m]++;
+                } else if (removed.count(t.id) || merged[t.id].none != t.none || merged[t.id].s != t.s) {
+                    clash(o->second, m, t.id, "its text");
+                }
+            }
+            for (const auto& [id, t] : base) {
+                if (has.count(id)) continue;
+                if (const auto o = owner.find(id); o == owner.end()) {
+                    owner[id] = m;
+                    removed.insert(id);
+                    r.used[m]++;
+                } else if (!removed.count(id)) {
+                    clash(o->second, m, id, "its text");
+                }
+            }
+        }
+        std::vector<Text> texts;
+        for (auto& [id, t] : merged)
+            if (!removed.count(id)) texts.push_back(std::move(t));
+        out = fmg_write(texts, discBytes);
+        return true;
+    }
+
+    // One entry or loose file: a PARAM merged by value, an FMG by text, anything else taken whole.
     Bytes entry(const Bytes& disc, const std::vector<std::pair<std::size_t, const Bytes*>>& mods) {
         bool changed = false;
         for (const auto& [m, data] : mods) changed = changed || *data != disc;
@@ -524,12 +650,20 @@ struct Merger {
         Bytes out;
         const std::vector<std::size_t> usedBefore = r.used;
         const std::size_t clashesBefore = r.clashes.size();
-        if (param(disc, mods, out)) return out;
-        r.used = usedBefore;   // (a PARAM in another layout: the counts and clashes of the try are dropped)
+        if (is_fmg(disc) ? text(disc, mods, out) : param(disc, mods, out)) return out;
+        r.used = usedBefore;   // (another layout: the counts and clashes of the try are dropped)
         r.clashes.resize(clashesBefore);
         return whole(disc, mods);
     }
 };
+
+// A name for the log: the entry's, when it is plain ASCII (the text archives' are in Japanese), else its place.
+std::string entry_label(const std::string& name, std::size_t index) {
+    const std::string b = base_name(name);
+    for (const char c : b)
+        if (static_cast<unsigned char>(c) >= 0x80) return "entry " + std::to_string(index + 1);
+    return b;
+}
 
 }  // namespace
 
@@ -560,12 +694,35 @@ bool merge(const Bytes& discFile, const std::vector<Bytes>& modFiles, const Layo
             return false;
         }
 
+    // A mod whose file is the disc's changes nothing (a copy kept beside its other files): it doesn't count, so it
+    // can't hide another mod's file either.
+    std::vector<std::size_t> changing;
+    for (std::size_t m = 0; m < mods.size(); m++)
+        if (mods[m] != disc) changing.push_back(m);
+    const auto take_whole = [&](std::size_t m, std::string why) {
+        r = Result{};
+        r.used.assign(modFiles.size(), 0);
+        r.used[m] = 1;
+        r.whole = m;
+        r.why = std::move(why);
+        r.out = modFiles[m];
+        return true;
+    };
+    if (changing.empty()) return take_whole(0, "every copy is the disc's");
+    if (changing.size() == 1) return take_whole(changing[0], kCopies);
+
     Merger mg{layouts, r, ""};
     Bytes plain;
     Bytes head;
     std::vector<BndFile> discFiles;
     if (bnd_read(disc, head, discFiles)) {
-        // A param archive: each entry on its own, found by its name (any case).
+        // Each entry on its own, found by its file name (any case): mods' tools often write another folder in
+        // the names ("Msg/Data/" for the disc's "Msg/Data_NA_ENGLISH/"). By the whole name when the disc's archive
+        // has a file name twice.
+        std::set<std::string> seenNames;
+        bool byFile = true;
+        for (const BndFile& d : discFiles) byFile = seenNames.insert(lower(base_name(d.name))).second && byFile;
+        const auto key_of = [byFile](const std::string& name) { return lower(byFile ? base_name(name) : name); };
         std::vector<std::map<std::string, BndFile>> theirs(mods.size());
         for (std::size_t m = 0; m < mods.size(); m++) {
             Bytes h;
@@ -575,19 +732,45 @@ bool merge(const Bytes& discFile, const std::vector<Bytes>& modFiles, const Layo
                 return false;
             }
             for (BndFile& f : files) {
-                std::string key = lower(f.name);
+                std::string key = key_of(f.name);
                 theirs[m].emplace(std::move(key), std::move(f));
             }
         }
+        // A param archive: its params merged by value, an entry a mod adds added. Any other archive (text, an
+        // equipment piece) is merged only as far as it is safe: no mod adds or removes entries (a mod that swaps a
+        // model for another does), and no two change the same entry, unless it is text (merged by ID). Otherwise the
+        // first mod that changes it gives the whole file.
+        Param probe;
+        const bool params = std::any_of(discFiles.begin(), discFiles.end(),
+                                        [&](const BndFile& f) { return param_read(f.data, layouts, probe); });
+        std::set<std::string> discNames;
+        for (const BndFile& d : discFiles) discNames.insert(key_of(d.name));
+        if (!params)
+            for (const std::size_t m : changing) {
+                std::set<std::string> names;
+                for (const auto& [key, f] : theirs[m]) names.insert(key);
+                if (names != discNames) return take_whole(changing[0], "a mod adds or removes files in it");
+            }
         std::vector<BndFile> out;
         std::set<std::string> known;
-        for (const BndFile& d : discFiles) {
-            const std::string key = lower(d.name);
+        for (std::size_t i = 0; i < discFiles.size(); i++) {
+            const BndFile& d = discFiles[i];
+            const std::string key = key_of(d.name);
             known.insert(key);
             std::vector<std::pair<std::size_t, const Bytes*>> versions;
             for (std::size_t m = 0; m < mods.size(); m++)
-                if (const auto it = theirs[m].find(key); it != theirs[m].end()) versions.emplace_back(m, &it->second.data);
-            mg.file = base_name(d.name);
+                if (const auto it = theirs[m].find(key); it != theirs[m].end())
+                    versions.emplace_back(m, &it->second.data);
+            if (!params && !is_fmg(d.data)) {
+                const Bytes* one = nullptr;
+                for (const auto& [m, data] : versions) {
+                    if (*data == d.data) continue;
+                    if (one && *one != *data)
+                        return take_whole(changing[0], "two mods change " + entry_label(d.name, i) + " in it");
+                    one = data;
+                }
+            }
+            mg.file = entry_label(d.name, i);
             BndFile f = d;
             f.data = mg.entry(d.data, versions);
             out.push_back(std::move(f));
@@ -658,6 +841,151 @@ std::string join_names(const std::vector<std::string>& names) {
     return s;
 }
 
+// A mod's copy of a shared file.
+struct Have {
+    std::size_t mod;   // its place in mods::in_use
+    fs::path path;
+    std::string rel;   // below its root, '/'
+};
+
+// What one shared file came to at a start: whether a file was written for it, the log's lines, the clashes by pair
+// of mods, the line for "the first mod's, as before" (the summary's), and the mod whose file is used because the
+// copies above it are the disc's (another summary's).
+struct Outcome {
+    std::string key;
+    bool file = false;
+    std::string before, under;
+    std::vector<std::string> lines;
+    std::vector<std::pair<std::pair<std::string, std::string>, std::size_t>> pairs;
+};
+
+// list.txt: per file, "<rel lowercase>\t<key>\t<0 or 1>\t<before>\t<lines, kSep2 between>\t<pairs: lost kSep kept
+// kSep n, kSep2 between>\t<under>". The key: kListVersion, the disc file's size and time, and each mod's name, file
+// and its size and time.
+constexpr const char* kListVersion = "merge 2";
+constexpr char kSep = '\x1E', kSep2 = '\x1F';
+
+std::string stamp(const fs::path& p) {
+    std::error_code ec;
+    const auto size = fs::file_size(p, ec);
+    if (ec) return {};
+    const auto t = fs::last_write_time(p, ec);
+    if (ec) return {};
+    return std::to_string(size) + " " + std::to_string(static_cast<long long>(t.time_since_epoch().count()));
+}
+
+std::vector<std::string> split_on(const std::string& s, char c) {
+    std::vector<std::string> out;
+    if (s.empty()) return out;
+    std::size_t at = 0;
+    for (;;) {
+        const std::size_t e = s.find(c, at);
+        out.push_back(s.substr(at, e == std::string::npos ? std::string::npos : e - at));
+        if (e == std::string::npos) return out;
+        at = e + 1;
+    }
+}
+
+std::map<std::string, Outcome> read_list(const fs::path& p) {
+    std::map<std::string, Outcome> out;
+    std::ifstream f(p, std::ios::binary);
+    std::string line;
+    while (std::getline(f, line)) {
+        const std::vector<std::string> parts = split_on(line, '\t');
+        if (parts.size() != 7) continue;
+        Outcome o;
+        o.key = parts[1];
+        o.file = parts[2] == "1";
+        o.before = parts[3];
+        o.lines = split_on(parts[4], kSep2);
+        for (const std::string& pair : split_on(parts[5], kSep2)) {
+            const std::vector<std::string> v = split_on(pair, kSep);
+            if (v.size() == 3) o.pairs.push_back({{v[0], v[1]}, std::size_t(std::strtoull(v[2].c_str(), nullptr, 10))});
+        }
+        o.under = parts[6];
+        out[parts[0]] = std::move(o);
+    }
+    return out;
+}
+
+void write_list(const fs::path& p, const std::map<std::string, Outcome>& list) {
+    std::string s;
+    for (const auto& [rel, o] : list) {
+        s += rel + "\t" + o.key + "\t" + (o.file ? "1" : "0") + "\t" + o.before + "\t";
+        for (std::size_t i = 0; i < o.lines.size(); i++) s += (i ? std::string(1, kSep2) : "") + o.lines[i];
+        s += "\t";
+        for (std::size_t i = 0; i < o.pairs.size(); i++)
+            s += (i ? std::string(1, kSep2) : "") + o.pairs[i].first.first + kSep + o.pairs[i].first.second + kSep +
+                 std::to_string(o.pairs[i].second);
+        s += "\t" + o.under + "\n";
+    }
+    write_file(p, Bytes(s.begin(), s.end()));
+}
+
+// One shared file, merged (or one mod's taken whole) into outFile when the game should read that and not the first
+// mod's.
+Outcome merge_one(const std::string& rel, const fs::path& discFile, const std::vector<Have>& have,
+                  const std::vector<std::string>& names, const Layouts& layouts, const fs::path& outFile) {
+    Outcome o;
+    Bytes disc;
+    std::vector<Bytes> theirs(have.size());
+    bool readAll = read_file(discFile, disc);
+    for (std::size_t k = 0; k < have.size(); k++) readAll = read_file(have[k].path, theirs[k]) && readAll;
+    Result r;
+    if (!readAll || !merge(disc, theirs, layouts, r)) {
+        o.lines.push_back("[mods] " + rel + ": not merged (" + (readAll ? r.error : "a file can't be read") +
+                          "): " + names[0] + "'s is used whole");
+        return o;
+    }
+    std::map<std::pair<std::string, std::string>, std::size_t> pairs;
+    if (r.whole != std::size_t(-1)) {
+        // One mod's file, whole: written here only when a mod above it has a copy of the disc's, which the game
+        // would get otherwise.
+        for (std::size_t k = 0; k < have.size(); k++)
+            if (k != r.whole && theirs[k] != disc) pairs[{names[k], names[r.whole]}]++;
+        o.pairs.assign(pairs.begin(), pairs.end());
+        if (r.whole == 0) {
+            o.before = rel + " (" + r.why + ")";
+            return o;
+        }
+        o.file = write_file(outFile, r.out);
+        if (!o.file)
+            o.lines.push_back("[mods] " + rel + ": " + names[r.whole] + "'s can't be written in the merged files' "
+                              "folder: " + names[0] + "'s is used");
+        else if (r.why == kCopies)
+            o.under = names[r.whole];
+        else
+            o.lines.push_back("[mods] " + rel + ": " + names[r.whole] + "'s, whole (" + r.why + ")");
+        return o;
+    }
+    if (!write_file(outFile, r.out)) {
+        o.lines.push_back("[mods] " + rel + ": the merged file can't be written: " + names[0] + "'s is used whole");
+        return o;
+    }
+    o.file = true;
+    std::string counts;
+    for (std::size_t k = 0; k < have.size(); k++)
+        counts += (k ? ", " : "") + names[k] + " " + std::to_string(r.used[k]);
+    o.lines.push_back("[mods] " + rel + ": merged from " + join_names(names) + " (changes used: " + counts + ")" +
+                      (r.clashes.empty() ? std::string()
+                                         : ", " + std::to_string(r.clashes.size()) +
+                                               " values that two change: the higher one's kept"));
+    const std::size_t shown = 12;
+    for (std::size_t c = 0; c < r.clashes.size() && c < shown; c++) {
+        const Clash& x = r.clashes[c];
+        const std::string where = x.what == "the whole file" ? std::string("(whole)")
+                                  : x.what == "its text"     ? "text " + std::to_string(x.row)
+                                                             : "row " + std::to_string(x.row) + " " + x.what;
+        o.lines.push_back("[mods]   " + x.file + (x.file.empty() ? "" : " ") + where + ": " + names[x.kept] +
+                          "'s kept, " + names[x.lost] + "'s left out");
+    }
+    if (r.clashes.size() > shown)
+        o.lines.push_back("[mods]   ... and " + std::to_string(r.clashes.size() - shown) + " more");
+    for (const Clash& x : r.clashes) pairs[{names[x.lost], names[x.kept]}]++;
+    o.pairs.assign(pairs.begin(), pairs.end());
+    return o;
+}
+
 }  // namespace
 
 fs::path folder() {
@@ -675,10 +1003,11 @@ void run() {
     if (inUse.size() < 2) {
         prune(files, {});
         fs::remove(clashFile, ec);
+        fs::remove(dir / "list.txt", ec);
         return;
     }
     if (const char* v = std::getenv("DES_MODS_MERGE"); v && std::strcmp(v, "0") == 0) {
-        std::fprintf(stderr, "[mods] params: not merged (DES_MODS_MERGE=0), the first mod's file is used whole\n");
+        std::fprintf(stderr, "[mods] shared files: not merged (DES_MODS_MERGE=0), the first mod's used whole\n");
         prune(files, {});
         fs::remove(clashFile, ec);
         return;
@@ -687,12 +1016,7 @@ void run() {
     if (usr.empty()) return;
     const auto started = std::chrono::steady_clock::now();
 
-    // The param files each mod has (by their path below USRDIR, lowercase), in the mods' order.
-    struct Have {
-        std::size_t mod;
-        fs::path path;
-        std::string rel;
-    };
+    // The shared kinds of files each mod has (by their path below USRDIR, lowercase), in the mods' order.
     std::map<std::string, std::vector<Have>> owners;
     for (std::size_t m = 0; m < inUse.size(); m++) {
         const mods::Mod& mod = inUse[m];
@@ -708,77 +1032,82 @@ void run() {
 
     Layouts layouts;
     bool layoutsRead = false;
+    // What one file came to, kept in list.txt with its inputs' sizes and times (key), so a later start with the same
+    // files reads none of them again.
+    std::map<std::string, Outcome> before = read_list(dir / "list.txt"), now;
     std::set<std::string> written;
     std::map<std::pair<std::string, std::string>, std::size_t> pairs;   // (lost, kept) -> values
-    std::size_t merged = 0;
+    std::size_t merged = 0, read = 0;
+    std::vector<std::string> asBefore;   // files the first mod gives whole, as without merging: one line for all
+    std::map<std::string, std::vector<std::string>> under;   // a mod's files used under copies of the disc's
     for (const auto& [low, have] : owners) {
         if (have.size() < 2) continue;
-        const fs::path discFile = usr / from_utf8(have[0].rel);
-        Bytes disc;
-        if (!read_file(discFile, disc)) continue;
-        if (!layoutsRead) {
-            layoutsRead = true;
-            Bytes defs;
-            for (const char* name : {"paramdef/paramdef.paramdefbnd.dcx", "paramdef/paramdef.paramdefbnd"})
-                if (read_file(usr / name, defs) && read_layouts(defs, layouts)) break;
-            if (layouts.empty())
-                std::fprintf(stderr, "[mods] params: the disc's param layouts (paramdef) can't be read: files that "
-                                     "hold params are taken whole\n");
-        }
-        std::vector<Bytes> theirs(have.size());
+        const fs::path discFile = usr / from_utf8(have[0].rel), outFile = files / from_utf8(have[0].rel);
+        const std::string discStamp = stamp(discFile);
+        if (discStamp.empty()) continue;
         std::vector<std::string> names;
-        bool readAll = true;
-        for (std::size_t k = 0; k < have.size(); k++) {
-            readAll = read_file(have[k].path, theirs[k]) && readAll;
-            names.push_back(inUse[have[k].mod].name);
+        std::string key = std::string(kListVersion) + kSep + discStamp;
+        for (const Have& h : have) {
+            names.push_back(inUse[h.mod].name);
+            key += kSep + names.back() + kSep + utf8(h.path) + kSep + stamp(h.path);
         }
-        Result r;
-        if (!readAll || !merge(disc, theirs, layouts, r)) {
-            std::fprintf(stderr, "[mods] %s: not merged (%s): %s's is used whole\n", have[0].rel.c_str(),
-                         readAll ? r.error.c_str() : "a mod's file can't be read", names[0].c_str());
-            continue;
+        Outcome o;
+        const auto old = before.find(low);
+        if (old != before.end() && old->second.key == key && (!old->second.file || fs::is_regular_file(outFile, ec))) {
+            o = old->second;
+        } else {
+            read++;
+            o.key = key;
+            if (!layoutsRead) {
+                layoutsRead = true;
+                Bytes defs;
+                for (const char* name : {"paramdef/paramdef.paramdefbnd.dcx", "paramdef/paramdef.paramdefbnd"})
+                    if (read_file(usr / name, defs) && read_layouts(defs, layouts)) break;
+                if (layouts.empty())
+                    std::fprintf(stderr, "[mods] params: the disc's param layouts (paramdef) can't be read: files "
+                                         "that hold params are taken whole\n");
+            }
+            o = merge_one(have[0].rel, discFile, have, names, layouts, outFile);
+            o.key = key;
         }
-        if (!write_file(files / from_utf8(have[0].rel), r.out)) {
-            std::fprintf(stderr, "[mods] %s: the merged file can't be written in %s: %s's is used whole\n",
-                         have[0].rel.c_str(), utf8(files).c_str(), names[0].c_str());
-            continue;
+        for (const std::string& line : o.lines) std::fprintf(stderr, "%s\n", line.c_str());
+        if (!o.before.empty()) asBefore.push_back(o.before);
+        if (!o.under.empty()) under[o.under].push_back(have[0].rel);
+        for (const auto& [pair, n] : o.pairs) pairs[pair] += n;
+        if (o.file) {
+            written.insert(low);
+            merged++;
         }
-        written.insert(low);
-        merged++;
-        std::string counts;
-        for (std::size_t k = 0; k < have.size(); k++)
-            counts += (k ? ", " : "") + names[k] + " " + std::to_string(r.used[k]);
-        std::fprintf(stderr, "[mods] %s: merged from %s (changes used: %s)%s\n", have[0].rel.c_str(),
-                     join_names(names).c_str(), counts.c_str(),
-                     r.clashes.empty() ? "" : (", " + std::to_string(r.clashes.size()) +
-                                               " values that two change: the higher one's kept").c_str());
-        const std::size_t shown = 12;
-        for (std::size_t c = 0; c < r.clashes.size() && c < shown; c++) {
-            const Clash& x = r.clashes[c];
-            std::fprintf(stderr, "[mods]   %s%s%s: %s's kept, %s's left out\n", x.file.c_str(),
-                         x.file.empty() ? "" : " ",
-                         (x.what == "the whole file" ? std::string("(whole)")
-                                                     : "row " + std::to_string(x.row) + " " + x.what).c_str(),
-                         names[x.kept].c_str(), names[x.lost].c_str());
-        }
-        if (r.clashes.size() > shown)
-            std::fprintf(stderr, "[mods]   ... and %zu more\n", r.clashes.size() - shown);
-        for (const Clash& x : r.clashes) pairs[{names[x.lost], names[x.kept]}]++;
+        now[low] = std::move(o);
     }
     prune(files, written);
+    write_list(dir / "list.txt", now);
+    if (!asBefore.empty()) {
+        const std::string more = asBefore.size() > 1 ? ", " + asBefore[1] + (asBefore.size() > 2 ? ", ..." : "") : "";
+        std::fprintf(stderr, "[mods] %zu shared file%s not merged, the first mod's used whole: %s%s\n",
+                     asBefore.size(), asBefore.size() == 1 ? "" : "s", asBefore[0].c_str(), more.c_str());
+    }
+
+    for (const auto& [mod, rels] : under)
+        std::fprintf(stderr, "[mods] %zu file%s of %s used, as the mods above it have the disc's own copies: %s%s\n",
+                     rels.size(), rels.size() == 1 ? "" : "s", mod.c_str(), rels[0].c_str(),
+                     rels.size() > 1 ? ", ..." : "");
 
     std::string s;
     for (const auto& [pair, n] : pairs) s += pair.first + "\t" + pair.second + "\t" + std::to_string(n) + "\n";
     if (s.empty()) fs::remove(clashFile, ec);
     else write_file(clashFile, Bytes(s.begin(), s.end()));
 
-    if (!merged) return;
+    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    if (!merged) {
+        if (read) std::fprintf(stderr, "[mods] shared files: none to give (%zu read now, %.2f s)\n", read, secs);
+        return;
+    }
     const char* given = std::getenv("PS3_VFS_MODS");
     const std::string list = utf8(files) + (given && *given ? std::string("|") + given : std::string());
     ps3_setenv("PS3_VFS_MODS", list.c_str());
-    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    std::fprintf(stderr, "[mods] params: %zu file%s merged (%.2f s), read from %s first\n", merged,
-                 merged == 1 ? "" : "s", secs, utf8(files).c_str());
+    std::fprintf(stderr, "[mods] shared files: %zu given ahead of the mods (%zu read now, %.2f s), from %s\n", merged,
+                 read, secs, utf8(files).c_str());
 }
 
 std::vector<Pair> last_clashes() {

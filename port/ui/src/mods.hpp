@@ -116,8 +116,9 @@ bool gameplay_file(const std::string& rel);
 bool game_opens(const std::string& rel);
 
 // Whether two mods' copies of a file (below USRDIR, '/', any case) are merged at start (mods_merge.cpp) rather than
-// the first one's used whole: a param file the game has (param/.../*.parambnd, *.parambnd.dcx, *.param), when the
-// game's own files are known (PS3_VFS_ROOT).
+// the first one's used whole: a file the game has (when its files are known: PS3_VFS_ROOT) that is a param file
+// (param/.../*.parambnd, *.parambnd.dcx, *.param), a text archive (msg/.../*.msgbnd, *.msgbnd.dcx) or an equipment
+// piece (parts/*.partsbnd, *.partsbnd.dcx).
 bool merged_file(const std::string& rel);
 // The Mods window's note on a mod's files that the game never opens (Mod::unused); "" when it has none.
 std::string unused_note(const Mod& mod);
