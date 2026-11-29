@@ -295,7 +295,7 @@ the game's own files in place, or changes the program. That is the server's job:
   A texture mod with every map texture at twice the disc's size loads and draws in every world. A single file that
   needs more than about 204 MB unpacked still can't load; the log names it. Without mods, the game has a PS3's sizes.
 
-## 4a. Textures bigger than the disc's
+## 4e. Textures bigger than the disc's
 
 - **What happens:** at each start, a mod's texture that is bigger than the disc's texture of the same name goes to
   the game at the disc's size: the mod's own smaller levels, copied. The renderer draws the mod's full texture in its
@@ -412,7 +412,7 @@ Tested with published mods:
 | `DES_MODS_PROFILE=<file>` | That mod profile (section 2c), in place of the mods folder's `soulbrandt.me3`. |
 | `PS3_VFS_MODS=<folder>\|<folder>` | The mods' game-file folders, given directly, in that order. Neither `DES_MODS` nor the order file is read, and the Mods window says so. |
 | `PS3_FSLOG=1` | Logs every file the game opens, to see what a mod would need to replace. |
-| `DES_MODS_SPLIT=0` | Mod textures go to the game as they are, full size (section 4a). |
+| `DES_MODS_SPLIT=0` | Mod textures go to the game as they are, full size (section 4e). |
 | `DES_MODS_SPLIT_DIR=<folder>` | The smaller textures and the store go there (a test's), not in `<data folder>\mod_textures`. |
 | `DES_MODS_MERGE=0` | Shared files aren't merged (section 4d): the higher mod gives the whole file, and the Mods window shows them as any other shared file (no "(merged)"; the lower mod's card says it's covered). |
 | `DES_MODS_MERGE_DIR=<folder>` | The merged files go there (a test's), not in `<data folder>\mod_merged`. |
