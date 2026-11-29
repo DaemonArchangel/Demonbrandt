@@ -29,6 +29,7 @@ void ps3_diag_report(FILE* out, unsigned sample_sec) {
 unsigned ppu_boot_frames_presented(void) { return 0; }
 uint32_t vm_rsx_local_size(void) { return 256u << 20; }  // (ps3recomp vm.h: a PS3's local memory)
 uint32_t vm_sysmem_size(void) { return 256u << 20; }     // (ps3recomp vm.h: a PS3's memory window)
+uint32_t vm_sysmem_high_size(void) { return 0; }        // (ps3recomp vm.h: no second range, as on a PS3)
 unsigned des_limits_summary(char* out, unsigned n) {      // (des_limits.cpp: the limits reached)
     if (n) out[0] = 0;
     return 0;
