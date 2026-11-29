@@ -32,6 +32,7 @@
 #include "looks.hpp"
 #include "menu_shell.hpp"
 #include "menu_pages.hpp"
+#include "mods_limits.hpp"
 #include "mods_page.hpp"
 #include "osk_window.hpp"
 #include "overlay.hpp"
@@ -1232,6 +1233,18 @@ void open_mods_plugins(const std::string& focus, bool ask) {
     }
 }
 
+// The memory meter's stand-in numbers on (ui_render_compare_stubs.cpp), and one limit reached, once.
+extern "C" bool g_ui_compare_meter;
+void meter_standin() {
+    g_ui_compare_meter = true;
+    static bool added = false;
+    if (!added) {
+        added = true;
+        ui::mods_limits::add_for_tests("512 point lights: the light is not drawn. Most of this area's mod files come "
+                                       "from \"Boletaria lit\".", "Boletaria lit");
+    }
+}
+
 // Co-op as the F1 menu opens it, with co-op as that made-up status: the look's own (Alpha UI's window, a page in a
 // look with looks.hpp's pages), the focus on that action.
 void open_coop(const des::seamless::Status& s, int focus) {
@@ -1988,6 +2001,18 @@ int main(int argc, char** argv) {
     // Alpha UI's Mods window with the same plugins (a card each, under the mods).
     pages.push_back({"mods-plugins", 1280, 720, false, 1.f, false, [] {
         use_look("alpha");
+        open_mods_plugins("", false);
+    }, {}});
+    // The memory meter and a limit a mod reached (mods_limits.hpp), with stand-in numbers (ui_render_compare_stubs.cpp):
+    // the Mods page's summary in the DeS look, the window's in Alpha UI. (After the pages above: the limit stays.)
+    pages.push_back({"des-mods-meter", 1280, 720, false, 1.f, false, [] {
+        use_look("des");
+        meter_standin();
+        open_mods_plugins("", false);
+    }, {}});
+    pages.push_back({"mods-meter", 1280, 720, false, 1.f, false, [] {
+        use_look("alpha");
+        meter_standin();
         open_mods_plugins("", false);
     }, {}});
     pages.push_back({"clip", 1280, 720, false, 1.f, false, [] { open_rml(kClipPage); }, {}, true});

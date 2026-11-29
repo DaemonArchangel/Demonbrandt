@@ -4,6 +4,7 @@
 #include "../../des_seamless.h"
 #include "../../des_seamless_roster.h"
 #include "../../des_seamless_notice.h"
+#include "../../des_meter.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -32,6 +33,24 @@ unsigned des_limits_summary(char* out, unsigned n) {      // (des_limits.cpp: th
     return 0;
 }
 long long ps3_ms_since_frame(void) { return -1; }
+// (des_meter.h: the memory meter's numbers; stand-ins while ui_compare_meter_standin is on, for the meter's shots)
+bool g_ui_compare_meter = false;
+unsigned des_memstat_meter(DesMeterRow* rows, unsigned n) {
+    if (!g_ui_compare_meter) return 0;
+    static const DesMeterRow kRows[] = {{"MAIN", 256u << 20, 230u << 20, 200u << 20},
+                                        {"HGSYS", 64u << 20, 40u << 20, 30u << 20},
+                                        {"LOCAL", 504u << 20, 410u << 20, 400u << 20},
+                                        {"CORERES", 64u << 20, 18u << 20, 2u << 20},
+                                        {"FFX", 32u << 20, 9u << 20, 6u << 20},
+                                        {"MO", 32u << 20, 5u << 20, 4u << 20}};
+    unsigned k = 0;
+    for (; k < n && k < sizeof kRows / sizeof kRows[0]; k++) rows[k] = kRows[k];
+    return k;
+}
+void des_limits_lights(unsigned* now, unsigned* area_most) {
+    if (now) *now = g_ui_compare_meter ? 300 : 0;
+    if (area_most) *area_most = g_ui_compare_meter ? 344 : 0;
+}
 uint64_t des_frame_count(void) { return 0; }  // (des_options.cpp: the frame rate counter's frames)
 uint64_t des_frame_at_us(uint64_t n) {
     (void)n;
