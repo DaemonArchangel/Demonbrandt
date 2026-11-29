@@ -315,7 +315,8 @@ endif()
 # with a stand-in for a made-up WAV (docs/184 stage 4a). The same on every platform; CI runs it on both (host.yml).
 # Built on demand:
 #   cmake --build <build> --target mods_sound_check, then mods_sound_check
-add_executable(mods_sound_check EXCLUDE_FROM_ALL tests/mods_sound_check.cpp src/mods_sound.cpp src/mods.cpp)
+add_executable(mods_sound_check EXCLUDE_FROM_ALL tests/mods_sound_check.cpp src/mods_sound.cpp src/mods.cpp
+  src/sha256.cpp)
 target_include_directories(mods_sound_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_definitions(mods_sound_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
 if(MSVC)
