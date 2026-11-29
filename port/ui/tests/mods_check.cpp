@@ -28,6 +28,8 @@
 namespace fs = std::filesystem;
 using namespace ui::mods;
 
+extern "C" void des_ui_plugin_result(const char* path, const char* why);   // mods.cpp, for the plugin loader
+
 // boot_main.cpp's, for mods.cpp: the process's environment here.
 extern "C" void ps3_setenv(const char* name, const char* value) {
 #ifdef _WIN32
@@ -887,6 +889,13 @@ x.y = 1
         next_start(t);
         p = plugins(t);
         const bool loaded = p.size() == 3 && p[0].loaded && env("DES_PLUGINS") == utf8(t / "plugins" / "one.dll");
+        // The loader's word on it (des_ui_plugin_result): it didn't load, and why; then it did
+        des_ui_plugin_result(utf8(t / "plugins" / "one.dll").c_str(), "it isn't a program for this PC");
+        p = plugins(t);
+        const bool failed = p.size() == 3 && !p[0].loaded && p[0].notLoaded == "it isn't a program for this PC";
+        des_ui_plugin_result(utf8(t / "plugins" / "one.dll").c_str(), "");
+        p = plugins(t);
+        const bool loadedAfter = p.size() == 3 && p[0].loaded && p[0].notLoaded.empty();
         const std::string list = read_text(t / "plugins_allowed.txt");
         const bool kept = list.find("# mine") != std::string::npos && list.find("ffff other.dll") != std::string::npos;
         // Changed since it was allowed: Changed; allowing it again leaves one line for it
@@ -907,7 +916,8 @@ x.y = 1
         return all({expect(start, "at the start"), expect(allowed.empty(), "allow: " + allowed),
                     expect(!gone.empty(), "a plugin that isn't there was allowed"), expect(afterAllow, "after Allow"),
                     expect(loaded, "the next start: DES_PLUGINS " + env("DES_PLUGINS")),
-                    expect(kept, "the player's lines: " + list), expect(changed, "changed"),
+                    expect(failed, "the loader said it didn't load"), expect(loadedAfter, "the loader said it loaded"),
+                    expect(kept,"the player's lines: " + list), expect(changed, "changed"),
                     expect(again.empty(), "allow again: " + again), expect(oneLine, "two lines: " + list2),
                     expect(stopped.empty(), "stop: " + stopped), expect(afterStop, "after Stop allowing"),
                     expect(notLoaded, "after Stop allowing, DES_PLUGINS " + env("DES_PLUGINS")),
