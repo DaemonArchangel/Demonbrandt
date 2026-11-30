@@ -13,6 +13,7 @@
 #include "app.hpp"
 #include "button.hpp"
 #include "menu_pages.hpp"
+#include "mods_limits.hpp"
 #include "mods.hpp"
 #include "mods_state.hpp"
 #include "pane.hpp"
@@ -311,7 +312,10 @@ void ModsWindow::render_summary() {
         rml += std::string("<summary-note class=\"") + (offline ? "offline" : "info") + "\"><icon class=\"" +
                (offline ? "mods-offline" : "mods-info") + "\"/>" + escape(note) + "</summary-note>";
     }
-    rml += "</summary-text>";
+    rml += mods_limits::reached_rml();   // (a limit a mod reached this session)
+    mReachedShown = mods_limits::reached().size();
+    mMeterRml = mods_limits::meter_rml();
+    rml += mMeterRml + "</summary-text>";
     mSummary->SetInnerRML(rml);
     if (mRestart) {  // (shown with the note; off, too, so Up, Down, Left and Right pass it)
         const bool restart = s.restart_shown();
@@ -327,6 +331,9 @@ void ModsWindow::update() {
         refresh_active_tab();
     } else if (mSummaryShown != mState->generation) {
         render_summary();
+    } else if (++mMeterTick % 30 == 0 && (mods_limits::meter_rml() != mMeterRml ||
+                                          mods_limits::reached().size() != mReachedShown)) {
+        render_summary();   // (the meter as the area fills; a limit reached while the window is open)
     }
     Window::update();
 }

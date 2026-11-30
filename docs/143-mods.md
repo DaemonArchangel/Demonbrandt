@@ -300,7 +300,22 @@ the game's own files in place, or changes the program. That is the server's job:
     used only when those are full; the log names each bank that takes one.
 
   A texture mod with every map texture at twice the disc's size loads and draws in every world. A single file that
-  needs more than about 204 MB unpacked still can't load; the log names it. Without mods, the game has a PS3's sizes.
+  needs more than about 600 MB unpacked still can't load; the log names it. Without mods, the game has a PS3's sizes.
+
+- **When a mod reaches a limit,** the player is told, the first time each limit is reached in a session: a toast
+  over the game ("A mod reached one of the game's limits"), and the same line on the Mods screens until the game
+  restarts, and in a problem report. It says which limit (a full heap, 512 point lights, 64 character types, the
+  sound banks, a file too big for the file loader), what the game does then (the light isn't drawn, the character
+  isn't made, the game may stop), and the mod with the largest share of the area: the most bytes of the files the
+  mods served since the area began, plus those from before the first area (menus, the start), which stay
+  loaded (or the file's own mod, for a file too big). Without mods there are no toasts;
+  the log's `[limits]` lines are always there.
+- **The memory meter.** With mods on, the Mods screens' summary shows "Memory in this area": the four limits this
+  area came closest to, each as a bar with its share (the most use since the area began), and the most of the rest.
+  It measures the heaps a mod can fill (main, physics, graphics, effects, sound, scripts, menus, scratch), the file
+  loader's heap, video memory and the point lights. An area is a world: it begins when the game opens another
+  world's map files. A problem report lists every one of them. Modders can watch it to see a limit coming before a
+  player reaches it.
 
 ## 4a. Music in an open format
 

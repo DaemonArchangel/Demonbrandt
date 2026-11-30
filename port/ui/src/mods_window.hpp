@@ -8,7 +8,9 @@
 
 #include "window.hpp"
 
+#include <cstddef>
 #include <memory>
+#include <string>
 
 namespace ui {
 
@@ -30,6 +32,9 @@ private:
     Rml::Element* mSummary = nullptr;
     Button* mRestart = nullptr;  // Restart now, shown while the list differs from this session
     unsigned mSummaryShown = 0;
+    std::string mMeterRml;          // the memory meter as the summary shows it (mods_limits::meter_rml)
+    unsigned mMeterTick = 0;        // updates, to look at the meter about twice a second
+    std::size_t mReachedShown = 0;  // the limits reached that the summary shows
 };
 
 }  // namespace ui

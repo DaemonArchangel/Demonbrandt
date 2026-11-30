@@ -5,6 +5,7 @@
 #include "event.hpp"
 #include "input.hpp"
 #include "menu_pages.hpp"
+#include "mods_limits.hpp"
 #include "report.hpp"
 #include "sound.hpp"
 #include "ui.hpp"
@@ -241,6 +242,10 @@ void ModsPage::render_summary() {
     if (const std::string note = mods_gameplay_note(&offline); !note.empty())  // (offline, or in co-op: a note)
         rml += std::string("<summary-note class=\"") + (offline ? "offline" : "info") + "\"><icon class=\"" +
                (offline ? "offline" : "info") + "\"/>" + escape(note) + "</summary-note>";
+    rml += mods_limits::reached_rml();   // (a limit a mod reached this session)
+    mReachedShown = mods_limits::reached().size();
+    mMeterRml = mods_limits::meter_rml();
+    rml += mMeterRml;
     // The focused mod's whole note, which its row has in short.
     std::string detail;
     if (const int i = focused_mod(); i >= 0) {
@@ -278,6 +283,9 @@ void ModsPage::update() {
         mShown = mState.generation;
         render();
         render_summary();
+    } else if (++mMeterTick % 30 == 0 && (mods_limits::meter_rml() != mMeterRml ||
+                                          mods_limits::reached().size() != mReachedShown)) {
+        render_summary();   // (the meter as the area fills; a limit reached while the page is open)
     }
     if (mButton >= 0 && !shown(mButton)) mButton = mRows.empty() ? kFolder : -1;  // (Restart now gone: the list)
     if (moved || mButton != mButtonShown) {

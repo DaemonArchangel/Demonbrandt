@@ -51,6 +51,54 @@ summary-note.offline icon {
     color: var(--color-info);
 }
 
+/* The memory meter (mods_limits.hpp) */
+mods-meter {
+    display: block;
+    margin-top: var(--space-sm);
+    font-size: var(--font-size-md);
+}
+
+meter-head {
+    display: block;
+    margin-bottom: var(--space-xs);
+    color: rgba(var(--color-text-rgb), 80%);
+}
+
+meter-row {
+    display: flex;
+    flex-flow: row;
+    align-items: center;
+    gap: var(--space-sm);
+}
+
+meter-name {
+    flex: 0 0 9em;
+    color: rgba(var(--color-text-rgb), 70%);
+}
+
+meter-gauge {
+    display: block;
+    flex: 1 1 auto;
+    height: 8dp;
+    background-color: rgba(var(--color-text-rgb), 10%);
+}
+
+meter-gauge menu-fill {
+    display: block;
+    height: 100%;
+    background-color: var(--color-accent);
+}
+
+meter-value {
+    flex: 0 0 6em;
+    text-align: right;
+}
+
+meter-rest {
+    display: block;
+    color: rgba(var(--color-text-rgb), 70%);
+}
+
 /* ---- The list ---- */
 section-heading {
     font-size: var(--font-size-xl);

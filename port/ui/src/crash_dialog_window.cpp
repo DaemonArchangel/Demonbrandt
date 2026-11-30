@@ -12,6 +12,16 @@
 #include <memory>
 
 namespace ui::crash_dialog {
+namespace {
+
+// A limit a mod reached before the crash or the hang, first in the dialog's text: the likely cause ("" when none).
+std::string limit_rml(const Content& content) {
+    if (content.limit.empty()) return "";
+    return "<b>A mod reached one of the game's limits first.</b> " + escape(content.limit) +
+           " Turning that mod off may let the game run.<br/><br/>";
+}
+
+}  // namespace
 
 // Show details: the stack, or a hang's threads, over the dialog.
 void show_details(const Content& content, Modal& modal) {
@@ -78,7 +88,7 @@ void push_window(const Content& content, const Actions& actions, std::function<v
     }));
     else if (content.hang) push_document(std::make_unique<Modal>(Modal::Props{
         .title = "The game is not responding",
-        .bodyRml = "<b>" + escape(content.what) +
+        .bodyRml = limit_rml(content) + "<b>" + escape(content.what) +
                    ".</b> The menu cannot open. The game may still recover: keep waiting, or close it.<br/><br/>"
                    "A report was saved on this PC. Reporting the problem opens a new issue on GitHub with the "
                    "details filled in, and a zip to attach with what each part of the game was doing, your settings, "
@@ -114,7 +124,7 @@ void push_window(const Content& content, const Actions& actions, std::function<v
     }));
     else push_document(std::make_unique<Modal>(Modal::Props{
         .title = "The game has crashed",
-        .bodyRml = "<b>" + escape(content.what) +
+        .bodyRml = limit_rml(content) + "<b>" + escape(content.what) +
                    "</b><br/><br/>A report was saved on this PC. Reporting the problem opens a new issue on GitHub "
                    "with the details filled in, and a zip to attach with the stack, your settings (settings.ini), "
                    "the game's recent messages and your save (your characters and their names). It has no game "

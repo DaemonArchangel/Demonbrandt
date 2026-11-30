@@ -32,6 +32,7 @@
 #include "mouse.hpp"
 #include "net_notices.hpp"
 #include "coop_notices.hpp"
+#include "mods_limits.hpp"
 #include "osk_window.hpp"
 #include "overlay.hpp"
 #include "perf_overlay.hpp"
@@ -1153,7 +1154,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
     if (!sActive && !sStartScreen && !gameMenu && !chordEdge && !shot && !sQueued.load(std::memory_order_acquire) &&
         !sOpenPending && !sReportCountdown && !(prework && !sPreworkShown) && !privacy && !sCloseRequested.load() &&
         !sOskPending.load(std::memory_order_acquire) && !ui::trophies::pending() && !ui::net_notices::pending() &&
-        !ui::coop_notices::pending() &&
+        !ui::coop_notices::pending() && !ui::mods_limits::pending() &&
         !sHangNotice.load(std::memory_order_relaxed) &&
         !sCustomServerNotice.load(std::memory_order_relaxed) && !sModsNotice.load(std::memory_order_relaxed) &&
         !ui::report::saved_notice_pending() && ui::perf::mode() == ui::perf::Mode::Off) {
@@ -1170,6 +1171,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
         if (sOskPending.exchange(false)) apply_osk_request(false);
         ui::trophies::discard();  // (the unlocks are saved; only the pop-ups are lost)
         ui::coop_notices::discard();  // (the co-op log has them)
+        ui::mods_limits::discard();   // (the log has the [limits] lines; the Mods screens keep them)
         sHangNotice.store(false);
         sCustomServerNotice.store(false);
         sModsNotice.store(false);
@@ -1229,6 +1231,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
     ui::trophies::drain();
     ui::net_notices::drain();
     ui::coop_notices::drain();   // seamless co-op's joins, leaves, deaths
+    ui::mods_limits::drain();    // a mod past one of the game's limits
     ui::update();
     sStartUp.store(ui::is_prelaunch_open());
 
