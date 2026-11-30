@@ -1,0 +1,49 @@
+name: Demonbrandt Switch M1c2 memory syscalls
+on:
+  push:
+    paths:
+      - 'switch/sysmem/**'
+      - 'switch/vm/**'
+      - '.github/workflows/demonbrandt-sysmem.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sysmem:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact runtime and apply build-only overlay
+        shell: bash
+        run: |
+          set -euxo pipefail
+          pin=3b71de065cbc548e7356a7e685ded1249a70702a
+          git init out/ps3recomp
+          git -C out/ps3recomp fetch --depth=1 https://github.com/JonathanDC64/ps3recomp.git "$pin"
+          git -C out/ps3recomp checkout --detach FETCH_HEAD
+          python3 switch/sysmem/prepare.py out/ps3recomp
+          git -C out/ps3recomp diff --check
+          git -C out/ps3recomp diff > out/vm-overlay.diff
+      - name: Build pinned memory syscalls
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S switch/sysmem -B out/demonbrandt-sysmem -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake \
+            -DPS3RECOMP_SOURCE="$PWD/out/ps3recomp" -DCMAKE_BUILD_TYPE=Release
+          cmake --build out/demonbrandt-sysmem --verbose
+          cd out/demonbrandt-sysmem
+          test -s des_nx_sysmem.nro
+          sha256sum des_nx_sysmem.nro > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demonbrandt-nx-m1c2-sysmem
+          path: |
+            out/demonbrandt-sysmem/des_nx_sysmem.nro
+            out/demonbrandt-sysmem/SHA256SUMS
+            out/vm-overlay.diff
+          if-no-files-found: error
