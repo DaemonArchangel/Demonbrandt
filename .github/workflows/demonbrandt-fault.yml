@@ -1,0 +1,36 @@
+name: Demonbrandt Switch M1b2 fault checkpoint
+on:
+  push:
+    paths:
+      - 'switch/fault/**'
+      - '.github/workflows/demonbrandt-fault.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fault:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build fault checkpoint probe
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S switch/fault -B out/demonbrandt-fault -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build out/demonbrandt-fault --verbose
+          cd out/demonbrandt-fault
+          test -s des_nx_fault.nro
+          sha256sum des_nx_fault.nro > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demonbrandt-nx-m1b2-fault
+          path: |
+            out/demonbrandt-fault/des_nx_fault.nro
+            out/demonbrandt-fault/SHA256SUMS
+          if-no-files-found: error
