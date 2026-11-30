@@ -82,3 +82,6 @@ M2b1 first hardware test: partial PASS 11/16; 64 DMA commands, 32 STOP/tag/PUT h
 
 ## Hardware test M2b2 (next)
 M2b1 corrected CI/hardware PASS, 21 checks, 64 DMA transfers. Open Actions > Demonbrandt Switch M2b2 SPU coherence. After green CI download demonbrandt-nx-m2b2-coh, extract des_nx_coh.nro, run title takeover stock clocks and return sdmc:/switch/demonbrandt-coh.log. Original SPU regression plus 16 coherence trials, all eight COH_* checks PASS, LR_events=32, M2B2_COH_RESULT=PASS. Real upstream coherence module, seeded reservations and wake callback, no actual atomic instructions or concurrent/parked worker tests, no GPU/game.
+
+## Hardware test M2b3 (next)
+M2b2 CI/hardware PASS (29 checks, 16 coherence trials, 32 LR events). Open Actions > Demonbrandt Switch M2b3 SPU atomic core, after green CI download demonbrandt-nx-m2b3-atomic, run des_nx_atomic.nro via title takeover stock clocks, return sdmc:/switch/demonbrandt-atomic.log. Require prior checks, all nine ATOMIC_* checks, atomic LR_events=48 and M2B3_ATOMIC_RESULT=PASS. Exact GETLLAR helper, source-derived locked PUTLLC/PUTLLUC core; direct command harness only, no full dispatcher/concurrency/SPURS/GPU/game.
