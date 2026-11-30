@@ -79,3 +79,6 @@ M2a2 CI/hardware PASS, 32/32 vector trials and prior regressions. After Actions 
 M2b1 first CI run 46359462002 failed on a test-only puts counter naming collision with stdio.h. Renamed to put_count; use latest successful M2b1 artifact, not the failed run. Test procedure and acceptance criteria unchanged.
 
 M2b1 first hardware test: partial PASS 11/16; 64 DMA commands, 32 STOP/tag/PUT hooks, zero correct arithmetic/PUT/mailbox, hole tests failed. Fixed fixture overlap with SPU LS at 0x30000000 by moving DMA buffers to 0x40000000 and hole fixture to 0x40010000, added non-overlap and stage checks. Use newest successful M2b1 artifact; expect all original and added checks PASS. No clocks or DMA semantics changed.
+
+## Hardware test M2b2 (next)
+M2b1 corrected CI/hardware PASS, 21 checks, 64 DMA transfers. Open Actions > Demonbrandt Switch M2b2 SPU coherence. After green CI download demonbrandt-nx-m2b2-coh, extract des_nx_coh.nro, run title takeover stock clocks and return sdmc:/switch/demonbrandt-coh.log. Original SPU regression plus 16 coherence trials, all eight COH_* checks PASS, LR_events=32, M2B2_COH_RESULT=PASS. Real upstream coherence module, seeded reservations and wake callback, no actual atomic instructions or concurrent/parked worker tests, no GPU/game.
