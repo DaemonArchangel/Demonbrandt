@@ -1,0 +1,36 @@
+# Demonbrandt — Nintendo Switch bring-up
+
+Status: M0.1 source and CI added; build and hardware results pending. This is not a playable game.
+
+Demonbrandt is an experimental Horizon OS / Atmosphere port of Soulbrandt (Demon's Souls, 2009).
+Target: original Switch family, including OLED, stock clocks, eventual stable 30 FPS at a suitable resolution.
+No Switchroot, Android or RPCS3 on the target. No copyrighted game data or generated game code in public CI.
+Original game files and any derived code remain user-side. Preserve upstream MIT and third-party notices.
+
+## Hardware test M0.1
+
+1. Enable Actions for this fork if needed. Open Actions > Demonbrandt Switch M0.1; run manually if no push build appears.
+2. Download the successful run's demonbrandt-nx-m0-1 artifact and extract des_nx_probe.nro.
+3. Copy it to sdmc:/switch/des_nx_probe.nro. Launch hbmenu using application/title takeover (hold R while starting an installed title), not Album/applet mode. Use normal stock clocks.
+4. Wait until the diagnostic finishes; press + to exit. Return sdmc:/switch/demonbrandt-probe.log, including failures. A failed mapping is valuable diagnostic evidence.
+5. If launch crashes, report the last saved log line and Atmosphere error; do not change kernel patches or permissions just to make this test pass.
+
+The probe tests little-endian AArch64, NEON byte operations, C++ TLS/threads/atomics, memory budget and address ranges, and a libnx software reservation for a 4 GiB-aligned 4 GiB guest range. It attempts seven independent one-page shared-memory mappings at representative PS3 guest offsets; no 4 GiB physical allocation. It checks contents and unmaps them. A PASS is not proof of full guest memory support; shared memory may be unavailable or unsuitable under the loader. No GPU, real game, exception handling or bulk mapping in this probe.
+
+## Development gates
+
+- M0.1: platform, address alignment, independent backing, logs; investigate actual kernel results.
+- M0.2: native Vulkan/NVK capability probe, including driver features required by the pinned portable GPU backend; separate from the CPU probe. No assumption of compatibility or performance.
+- M1: guest memory substrate (bulk mappings, permissions, fault strategy and physical memory budget); prove safe independent storage.
+- M2: headless ps3recomp host runtime, test PPU/SPU helpers and endian/atomic/coherence/scheduling semantics on Cortex-A57. Clang musttail and ARM64 SIMD require validation.
+- M3: user-side game lifting and ARM64 link (one supported retail revision initially); no public game-derived artifacts.
+- M4: RSX graphics, shaders and texture transfer, then title/menu and gameplay; libnx input/audio and SD saves.
+- M5: stock-clock profiling and optimization; test representative areas before claiming playability.
+
+## Upstream baseline
+
+Forked from JonathanDC64/Soulbrandt. Baseline parent d6ed45a2369824116533a6d10deea2ddb4c549d5.
+The exact runtime dependency remains in ../ps3recomp.pin. At planning time it was JonathanDC64/ps3recomp commit 3b71de065cbc548e7356a7e685ded1249a70702a.
+Relevant runtime files: runtime/memory/vm.h, runtime/ppu/tests/boot_main.cpp, runtime/spu/spu_helpers.h, runtime/platform/win32_compat.c, libs/video/rsxcore, libs/video/gpu.
+Upstream docs/120-portable-renderer.md and docs/83-what-holds-the-palace-frame.md explain the portable GPU layer and CPU synchronization bottlenecks.
+Keep desktop build unchanged during probes. The devkitPro GCC probe is not a decision to use GCC for the generated game; the runtime needs a separate Clang toolchain audit.
