@@ -1,6 +1,6 @@
 # Demonbrandt — Nintendo Switch bring-up
 
-Status: M0.1 CI and Switch OLED hardware PASS. M1a CI passed but hardware bulk test was blocked by loader heap override. M1a2 CI and hardware PASS (689.9375 MiB). M1b1 CI/hardware PASS; direct reprotection unsupported. M1b2 CI/hardware PASS. M1b3 CI/hardware PASS (16/16). M1b4 concurrent retry probe implemented; CI/hardware pending. This is not a playable game. Read [HANDOFF.md](../HANDOFF.md) and [DEVELOPMENT.md](../DEVELOPMENT.md) for authoritative continuity.
+Status: M0.1 CI and Switch OLED hardware PASS. M1a CI passed but hardware bulk test was blocked by loader heap override. M1a2 CI and hardware PASS (689.9375 MiB). M1b1 CI/hardware PASS; direct reprotection unsupported. M1b2 CI/hardware PASS. M1b3 CI/hardware PASS (16/16). M1b4 CI/hardware PASS (48/48). M1c1 pinned VM integration implemented; CI/hardware pending. This is not a playable game. Read [HANDOFF.md](../HANDOFF.md) and [DEVELOPMENT.md](../DEVELOPMENT.md) for authoritative continuity.
 
 Demonbrandt is an experimental Horizon OS / Atmosphere port of Soulbrandt (Demon's Souls, 2009).
 Target: original Switch family, including OLED, stock clocks, eventual stable 30 FPS at a suitable resolution.
@@ -57,3 +57,6 @@ Open Actions > Demonbrandt Switch M1b3 transparent retry. Download demonbrandt-n
 
 ## Hardware test M1b4 (next)
 Open Actions > Demonbrandt Switch M1b4 concurrent retry. Download demonbrandt-nx-m1b4-concurrent after successful build; run des_nx_concurrent.nro via title takeover at stock clocks. Return sdmc:/switch/demonbrandt-concurrent.log. Three workers x 16 trials, forced handler overlap; expect each worker retry/SIMD_FP/GPR_NZCV/data/faults=16, total_faults=48 peak_concurrent_handlers=3 active_after=0 cleanup=PASS and M1B4_CONCURRENT_RESULT=PASS. Intentional faults and resume traps may crash; send last saved line and Atmosphere error if so. Fixed slots and separate pages only, no same-page contention, general handler or true RO protection. No game/GPU, no kernel changes.
+
+## Hardware test M1c1 (next)
+After successful Actions > Demonbrandt Switch M1c1 pinned VM, download demonbrandt-nx-m1c1-vm, extract des_nx_vm.nro (possibly nested under demonbrandt-vm/), run via title takeover at stock clocks. Return sdmc:/switch/demonbrandt-vm.log. Require all individual checks and M1C1_VM_RESULT=PASS. Actual pinned VM header with build-only overlay, explicit commits only; no general faults, true RO, full runtime, GPU or game. No kernel changes. See HANDOFF.md.
