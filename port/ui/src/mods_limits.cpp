@@ -67,7 +67,7 @@ std::string heap_name(const std::string& h) {
     static const std::map<std::string, std::string> kNames = {
         {"MAIN", "Main heap"},     {"HAVOK", "Physics heap"}, {"HGSYS", "Graphics heap"},
         {"CORERES", "File loader"}, {"FFX", "Effects heap"},  {"MO", "Sound heap"},
-        {"LUA", "Script heap"},    {"MENU", "Menu heap"},     {"TEMP", "Scratch heap"},
+        {"LUA", "Script heap"},    {"MENU", "Menu heap"},     {"TEMP", "Scratch heap"}, {"DEBUG", "Debug heap"},
         {"LOCAL", "Video memory"}};
     const auto it = kNames.find(h);
     return it != kNames.end() ? it->second : h;

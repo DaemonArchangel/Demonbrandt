@@ -35,6 +35,9 @@ DES_REGION_ADDR(0x00039D50, 0x0003A938)  /* hook + call des_luaheap: Lua's heap,
 DES_REGION_ADDR(0x00039E30, 0x0003AA18)  /* hook + call des_luaheap: Lua's heap, realloc aligned */
 DES_REGION_ADDR(0x00039F20, 0x0003AB08)  /* hook + call des_luaheap: Lua's heap, realloc aligned */
 DES_REGION_ADDR(0x0003A0D8, 0x0003ACC0)  /* hook + call des_luaheap: Lua's heap, alloc aligned */
+DES_REGION_ADDR(0x0003A1FC, 0x0003ADE4)  /* hook des_heap_size: DEBUG's lis, the size it takes */
+DES_REGION_ADDR(0x0003A244, 0x0003AE2C)  /* hook des_heap_size: DEBUG's lis, its arena's size */
+DES_REGION_ADDR(0x0003A2B0, 0x0003AE98)  /* hook des_heap_size: DEBUG's lis, the size recorded */
 DES_REGION_ADDR(0x0003B3FC, 0x0003BFE4)  /* hook des_coreres_size: CORERES's lis, the size it takes */
 DES_REGION_ADDR(0x0003B444, 0x0003C02C)  /* hook des_coreres_size: CORERES's lis, its arena's size */
 DES_REGION_ADDR(0x0003B4B0, 0x0003C098)  /* hook des_coreres_size: CORERES's lis, the size recorded */

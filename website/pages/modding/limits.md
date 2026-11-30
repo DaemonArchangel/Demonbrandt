@@ -17,6 +17,7 @@ nothing changes for unmodded play.
 | Script heap | 2.4 MB | 12 MB |
 | Menu heap | 2 MB | 8 MB |
 | Scratch heap | 1 MB | 4 MB |
+| Debug heap | 2 MB | 8 MB |
 | File loader (one file, unpacked) | 12.25 MB | 64 MB, or the mods' largest file plus 8 MB, up to 608 MB |
 | Sound cues, bank sets, emitters at once | 400, 30, 400 | 800, 60, 800 |
 | Kinds of character with sound in one area | 16 | 46 |

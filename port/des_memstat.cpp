@@ -428,12 +428,13 @@ extern "C" void des_memstat_init(void)
 /* For the Mods screens' memory meter (des_ui.h's DesMeterRow, mods_limits.cpp): the heaps a mod can fill, each with
  * its size and its most use in this area, in s_heaps' order; how many rows were written. Nothing while no thread
  * reads them (no mods, and DES_MEMSTAT off). */
-/* The heaps a mod can fill (the meter's, and des_memstat_full's): not DEBUG, INGAME, SERVER or NETWORK, which hold
- * the game's own fixed tables and can read as all but full in any session. */
+/* The heaps a mod can fill (the meter's, and des_memstat_full's): not INGAME, SERVER or NETWORK, which hold the
+ * game's own fixed tables and can read as all but full in any session. DEBUG holds about 0.3 MB in play, and a large
+ * overhaul's new region needs it grown (des_vram.cpp). */
 static bool fillable(const Heap& h)
 {
     static const char* const kFillable[] = {"MAIN", "HAVOK", "HGSYS", "CORERES", "FFX", "MO", "LUA", "MENU", "TEMP",
-                                            "LOCAL"};
+                                            "DEBUG", "LOCAL"};
     for (const char* name : kFillable)
         if (std::strcmp(name, h.name) == 0) return true;
     return false;
