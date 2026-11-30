@@ -29,7 +29,9 @@ jobs:
           tar -xJf out/nxvk.tar.xz -C out/portlib
           test -s out/portlib/lib/libnvk.a
           test -s out/portlib/lib/libnvk_support.a
-          dkp-pacman -S --needed --noconfirm switch-zlib switch-expat
+          dkp-pacman -S --needed --noconfirm switch-zlib switch-libexpat
+          test -s /opt/devkitpro/portlibs/switch/lib/libexpat.a
+          test -s /opt/devkitpro/portlibs/switch/lib/libz.a
       - name: Build standalone GPL capability probe
         shell: bash
         run: |
