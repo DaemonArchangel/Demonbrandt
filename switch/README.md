@@ -93,3 +93,6 @@ M2b3 CI/hardware PASS (38 checks, 16 atomic trials, 48 LR events). Open Actions 
 M2b4 CI/hardware PASS, 47 checks, 128 commits, no lost updates. After Actions > Demonbrandt Switch M0.2 Vulkan capabilities succeeds run des_nx_gpu.nro from demonbrandt-nx-m02-gpu via title takeover stock clocks. Return sdmc:/switch/demonbrandt-gpu.log; if failed also sdmc:/nvk_mesa.log. Expect M02_GPU_CAPS_RESULT=PASS. See switch/gpu/README.md for scope and GPL source provenance. Standalone GPU capability test, no actual game or rendering.
 
 M0.2 initial CI run 46366418601 failed on wrong Expat package name, before compilation. Corrected switch-expat to switch-libexpat, with static library presence checks. Use newest successful M0.2 artifact; test procedure unchanged.
+
+## Hardware test M0.3 (next)
+M0.2 corrected CI/hardware PASS (16 checks, Vulkan 1.4.354, all 7 hard requirements). After Actions > Demonbrandt Switch M0.3 Vulkan HAL headless succeeds run des_nx_hal.nro from demonbrandt-nx-m03-hal, title takeover stock clocks, return sdmc:/switch/demonbrandt-hal.log. Require HAL_BUFFER_READBACK and HAL_RENDER_PIXELS PASS, 65536 bytes/1024 pixels, zero mismatches, M03_HAL_RESULT=PASS. No shader/WSI/RSX/game. See switch/hal/README.md for provenance and limits.
