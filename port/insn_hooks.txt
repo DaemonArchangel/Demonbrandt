@@ -371,8 +371,8 @@
 0x0003B444=des_coreres_size   # lis r5,0xC4: the size its arena is made with (func_00AC7D00)
 0x0003B4B0=des_coreres_size   # lis r5,0xC4: the size the memory manager's ranges record (func_00A361B0)
 
-# des_heap_size (port/des_vram.cpp): with mods on, eight more MemMan heaps get bigger sizes (MAIN, HGSYS, HAVOK, FFX,
-# MO, LUA, MENU, TEMP), from the bigger memory window. Each creator has the same three lis as CORERES's (docs/59 1.1).
+# des_heap_size (port/des_vram.cpp): with mods on, nine more MemMan heaps get bigger sizes (MAIN, HGSYS, HAVOK, FFX,
+# MO, LUA, MENU, TEMP, DEBUG), from the bigger memory window. Each creator has the same three lis as CORERES's (docs/59 1.1).
 0x0003FBFC=des_heap_size   # MAIN lis r3: the block it takes from the game's memory window
 0x0003FC44=des_heap_size   # MAIN lis r5: its arena's size
 0x0003FCB0=des_heap_size   # MAIN lis r5: the range the memory manager records
@@ -397,6 +397,9 @@
 0x00031874=des_heap_size   # TEMP lis r3: the block it takes from the game's memory window
 0x000318BC=des_heap_size   # TEMP lis r5: its arena's size
 0x00031928=des_heap_size   # TEMP lis r5: the range the memory manager records
+0x0003A1FC=des_heap_size   # DEBUG lis r3: the block it takes from the game's memory window
+0x0003A244=des_heap_size   # DEBUG lis r5: its arena's size
+0x0003A2B0=des_heap_size   # DEBUG lis r5: the range the memory manager records
 
 # des_area_hook (port/des_areas.cpp): a new world from a mod (9 to 99) gets the three per-world files the game loads
 # only for the disc's worlds, when the mod has them (docs/184 stage 6d). Each lets its test pass only then.

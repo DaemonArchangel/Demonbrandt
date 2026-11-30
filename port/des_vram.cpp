@@ -23,11 +23,12 @@
  *
  * The heaps. Every MemMan heap's size is a constant in its creator, three `lis` (docs/59 1.1): the size it takes
  * from the window (r3), its arena's (r5), and the range the memory manager records (r5). des_heap_size gives the
- * eight that hold game data a bigger size with mods on (kHeaps): MAIN, the graphics system's, Havok's, effects,
- * sound, Lua, menus and TEMP. With mods they take about 485 MB of the window's first range, where the game's
- * blocks took 164: about three times the game's sizes, four to eight for the small ones (docs/187 stage 2b). The
- * 2x every-world mod filled the first, smaller mods sizes 15-84%, so this is room for heavier models, areas, effects
- * and sounds, not a fix for one seen today. The file loader's heap then goes to the second range (coreres_most).
+ * nine that hold game data a bigger size with mods on (kHeaps): MAIN, the graphics system's, Havok's, effects,
+ * sound, Lua, menus, TEMP and DEBUG (2 to 8 MB). With mods they take about 491 MB of the window's first range,
+ * where the game's blocks took 164: about three times the game's sizes, four to eight for the small ones (docs/187
+ * stage 2b). The 2x every-world mod filled the first, smaller mods sizes 15-84%, so this is room for heavier models,
+ * areas, effects and sounds, not a fix for one seen today. The file loader's heap then goes to the second range
+ * (coreres_most).
  * Each size was run with the heap filled past its PS3 size first (des_memstat.cpp's DES_HEAP_FILL): the game's heap
  * code has no limit of its own below them.
  *
@@ -108,6 +109,7 @@ const Heap kHeaps[] = {
     {"LUA", 0x0260000u, MB(12)},   /* 64 KB pages */
     {"MENU", 0x0200000u, MB(8)},
     {"TEMP", 0x0100000u, MB(4)},
+    {"DEBUG", 0x0200000u, MB(8)},
 };
 
 bool s_modded = false;    /* a mod is on */
@@ -312,6 +314,9 @@ extern "C" void des_heap_size(ppu_context* ctx, uint32_t addr)
     case 0x00031874u: h = 7; k = 0; break;   /* TEMP */
     case 0x000318BCu: h = 7; k = 1; break;   /* TEMP */
     case 0x00031928u: h = 7; k = 2; break;   /* TEMP */
+    case 0x0003A1FCu: h = 8; k = 0; break;   /* DEBUG */
+    case 0x0003A244u: h = 8; k = 1; break;   /* DEBUG */
+    case 0x0003A2B0u: h = 8; k = 2; break;   /* DEBUG */
     default: return;
     }
     const int reg = k == 0 ? 3 : 5;

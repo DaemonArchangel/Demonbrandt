@@ -287,10 +287,10 @@ the game's own files in place, or changes the program. That is the server's job:
     graphics code keeps 29 bits of an offset in two commands (a fragment program's and the index array's), and
     setup lifts it keeping 30 (`scripts/build_spu.py`'s LIFT_PATCHES), so data past 512 MB draws as it should.
   - **A memory window over four times a PS3's,** 511 MB in place of 256 where the game's heaps come from, and a
-    second range of 608 MB for a block that doesn't fit there. Eight of them are
+    second range of 608 MB for a block that doesn't fit there. Nine of them are
     bigger with mods: the main heap (86 to 256 MB), the graphics system's (13 to 64), Havok's (20 to 64), effects
-    (9 to 32), sound (4 to 32), Lua (2.4 to 12), menus (2 to 8) and TEMP (1 to 4). That is room for heavier models,
-    areas, effects and sounds.
+    (9 to 32), sound (4 to 32), Lua (2.4 to 12), menus (2 to 8), TEMP (1 to 4) and the debug heap (2 to 8), which a
+    large overhaul's new region needs. That is room for heavier models, areas, effects and sounds.
   - **A bigger file loader heap.** The game loads each file whole into a 12.25 MB heap, so a texture file bigger
     than that never finishes loading (the loading screen stays up). With mods it is 64 MB, or the mods' largest file
     plus 8 MB, up to 608 MB (the window's second range).
