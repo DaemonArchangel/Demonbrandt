@@ -1,0 +1,71 @@
+# The site for players and modders (docs/187 section 7): MkDocs Material in the Quiet dark look, one version per
+# release plus dev (mike). .github/workflows/docs.yml builds and publishes it. The name and the address come from the
+# workflow (SITE_NAME from PRODUCT_NAME, SITE_URL from the repository), so a rename is still the one line.
+#   pip install -r website/requirements.txt
+#   mkdocs serve -f website/mkdocs.yml
+site_name: !ENV [SITE_NAME, "Demon's Souls PC port"]
+site_url: !ENV [SITE_URL, ""]
+site_description: A PC port of Demon's Souls (PS3, 2009). How to play it, mod it, and get help.
+repo_url: !ENV [REPO_URL, ""]
+edit_uri: ""
+docs_dir: pages
+site_dir: ../build/website
+strict: true
+
+theme:
+  name: material
+  language: en
+  palette:
+    scheme: slate
+    primary: custom
+    accent: custom
+  font:
+    text: IBM Plex Sans
+    code: IBM Plex Mono
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+extra:
+  version:
+    provider: mike
+  generator: false
+
+extra_css:
+  - stylesheets/quiet.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+
+nav:
+  - Home: index.md
+  - Play:
+      - play/index.md
+      - Settings: play/settings.md
+      - Online and co-op: play/online.md
+      - Linux and Mac: play/linux-and-mac.md
+  - Modding:
+      - modding/index.md
+      - Making a mod: modding/making-mods.md
+      - Music, movies and textures: modding/media.md
+      - Memory and limits: modding/limits.md
+      - Mod managers and profiles: modding/managers.md
+      - Native plugins: modding/plugins.md
+  - Help:
+      - help/index.md
+      - Common problems: help/problems.md
