@@ -1,0 +1,58 @@
+name: Demonbrandt Switch M0.2 Vulkan capabilities
+on:
+  push:
+    paths:
+      - 'switch/gpu/**'
+      - '.github/workflows/demonbrandt-gpu.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  caps:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch pinned NXVK source and verified portlib
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p out/nxvk out/portlib
+          git init out/nxvk
+          git -C out/nxvk fetch --depth=1 https://github.com/nx-mod/vulkan-nx.git a54ad7e09d96e12a506f7a82e50d7613a2c33a34
+          git -C out/nxvk checkout --detach FETCH_HEAD
+          curl --fail --location --retry 3 -o out/nxvk.tar.xz https://github.com/nx-mod/vulkan-nx/releases/download/v26.2.2-nx1/nxvk-switch-portlib-26.2.2.tar.xz
+          echo 'd1e322f3f3ed63fe6e8f4443669b169062ef4835cdb933621bb895e562c6db05  out/nxvk.tar.xz' | sha256sum -c -
+          tar -xJf out/nxvk.tar.xz -C out/portlib
+          test -s out/portlib/lib/libnvk.a
+          test -s out/portlib/lib/libnvk_support.a
+          dkp-pacman -S --needed --noconfirm switch-zlib switch-expat
+      - name: Build standalone GPL capability probe
+        shell: bash
+        run: |
+          set -euxo pipefail
+          D=/opt/devkitpro
+          CC=$D/devkitA64/bin/aarch64-none-elf-gcc
+          CXX=$D/devkitA64/bin/aarch64-none-elf-g++
+          mkdir -p out/gpu
+          flags=(-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE -ffunction-sections -fdata-sections -D__SWITCH__ -D_GNU_SOURCE -D_DEFAULT_SOURCE -DVK_USE_PLATFORM_VI_NN -Iout/nxvk/include -Iout/nxvk/switch/smoke -I"$D/libnx/include" -O2 -Wall)
+          "$CC" "${flags[@]}" -c switch/gpu/caps.c -o out/gpu/caps.o
+          "$CC" "${flags[@]}" -c out/nxvk/switch/smoke/nvk_compat.c -o out/gpu/compat.o
+          "$CXX" -specs="$D/libnx/switch.specs" -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE -Wl,--gc-sections -Wl,-u,vk_icdGetInstanceProcAddr -L"$D/portlibs/switch/lib" -L"$D/libnx/lib" -o out/gpu/caps.elf out/gpu/caps.o out/gpu/compat.o -Wl,--whole-archive out/portlib/lib/libnvk.a -Wl,--no-whole-archive -Wl,--start-group out/portlib/lib/libnvk_support.a -lz -lexpat -lnx -lc -lm -lstdc++ -pthread -Wl,--end-group
+          "$D/tools/bin/nacptool" --create "Demonbrandt GPU caps" "Demonbrandt" "0.1.0" out/gpu/caps.nacp
+          "$D/tools/bin/elf2nro" out/gpu/caps.elf out/gpu/des_nx_gpu.nro --nacp=out/gpu/caps.nacp
+          cd out/gpu
+          sha256sum des_nx_gpu.nro > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demonbrandt-nx-m02-gpu
+          path: |
+            out/gpu/des_nx_gpu.nro
+            out/gpu/SHA256SUMS
+            switch/gpu/caps.c
+            switch/gpu/README.md
+            .github/workflows/demonbrandt-gpu.yml
+          if-no-files-found: error

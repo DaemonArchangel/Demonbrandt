@@ -88,3 +88,6 @@ M2b2 CI/hardware PASS (29 checks, 16 coherence trials, 32 LR events). Open Actio
 
 ## Hardware test M2b4 (next)
 M2b3 CI/hardware PASS (38 checks, 16 atomic trials, 48 LR events). Open Actions > Demonbrandt Switch M2b4 concurrent SPU atomics. After green CI download demonbrandt-nx-m2b4-pair, run des_nx_pair.nro via title takeover stock clocks, send sdmc:/switch/demonbrandt-pair.log. Expect GETLLAR_LOCKED_MODE=PASS, prior checks, 64 wins/64 losses/64 retries, final=128, LR_events=64, barriers=384 abort=0, eight PAIR_* checks and M2B4_PAIR_RESULT=PASS. Two native workers, locked GETLLAR, stable mapping, direct source-derived commands; no complete scheduler or GPU/game.
+
+## Hardware test M0.2 (next)
+M2b4 CI/hardware PASS, 47 checks, 128 commits, no lost updates. After Actions > Demonbrandt Switch M0.2 Vulkan capabilities succeeds run des_nx_gpu.nro from demonbrandt-nx-m02-gpu via title takeover stock clocks. Return sdmc:/switch/demonbrandt-gpu.log; if failed also sdmc:/nvk_mesa.log. Expect M02_GPU_CAPS_RESULT=PASS. See switch/gpu/README.md for scope and GPL source provenance. Standalone GPU capability test, no actual game or rendering.
