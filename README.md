@@ -16,6 +16,7 @@
 [![last commit](https://img.shields.io/github/last-commit/JonathanDC64/Soulbrandt/master?label=last%20commit)](https://github.com/JonathanDC64/Soulbrandt/commits/master)
 [![issues](https://img.shields.io/github/issues/JonathanDC64/Soulbrandt?label=issues)](https://github.com/JonathanDC64/Soulbrandt/issues)
 [![Discord](https://img.shields.io/discord/1565536292324769832?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/BzmwDeca8s)
+[![docs](https://img.shields.io/badge/docs-play%20%7C%20modding%20%7C%20help-8e3431)](https://jonathandc64.github.io/Soulbrandt/)
 
 [![Windows x64](https://img.shields.io/badge/Windows%20x64-0078D6)](#what-you-need)
 [![Linux x64](https://img.shields.io/badge/Linux%20x64-FCC624?logo=linux&logoColor=black)](#linux)
@@ -35,7 +36,7 @@ You need your own copy of the game: the US version, **BLUS30443**, or the Europe
 
 **0.2.1, the current release, is an alpha.** Download it from the [Releases](https://github.com/JonathanDC64/Soulbrandt/releases) page.
 
-The game plays from start to finish (a tester has beaten it), but not every part has been tried on every setting, so expect bugs. Seamless co-op is new in 0.2.0 and still being tested. The [Mac version](#mac) is new in 0.2.1 and no one has played it on a Mac yet. What [isn't supported yet](#not-supported-yet) is below; please [report](#problems) anything you find. Questions and help: [Discord](https://discord.gg/BzmwDeca8s).
+The game plays from start to finish (a tester has beaten it), but not every part has been tried on every setting, so expect bugs. Seamless co-op is new in 0.2.0 and still being tested. The [Mac version](#mac) is new in 0.2.1 and no one has played it on a Mac yet. What [isn't supported yet](#not-supported-yet) is below; please [report](#problems) anything you find. Guides to playing, modding and fixing problems are on the [docs site](https://jonathandc64.github.io/Soulbrandt/). Questions and help: [Discord](https://discord.gg/BzmwDeca8s).
 
 ## Highlights
 
