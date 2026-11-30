@@ -1,0 +1,38 @@
+# Linux and Mac
+
+## Linux
+
+Each release includes a Linux download. It needs x86-64 Linux with glibc 2.35 or newer, a Vulkan driver, `tar`, and
+`curl` or `wget` (or `python3`). Nothing else needs installing. The game renders on Vulkan, and setup prepares its
+shaders.
+
+If Vulkan can't start, the game falls back to its older renderer on vkd3d (DirectX 12 on Vulkan), which compiles
+shaders as it goes, with long pauses when a new area loads.
+
+Linux is newer and less tested than Windows. Players run it on desktop Linux and on the Steam Deck.
+
+### Steam Deck
+
+- The game runs best with **Manual GPU Clock Control** at **800 MHz** and the **Thermal Power (TDP) Limit** at
+  **15 W** (Quick Access menu > Performance).
+- Keys and the mouse stay out of the game while the Deck's controls are on, because Steam's desktop layout presses
+  them too. To use a keyboard on a docked Deck, set `PAD_KEYBOARD_WITH_PAD=1`.
+- The same goes for a Steam Controller when Steam runs but didn't start the game, on Windows too.
+
+## Mac
+
+From 0.2.1 each release includes a native app for Macs with Apple silicon (M1 or newer) on macOS 13.3 or later.
+Intel Macs aren't supported.
+
+!!! warning "Untested"
+    The Mac version has never been tested on a real Mac. Automated builds start it and check that setup's window
+    opens, but no one has played the game on it yet. Please [report](../help/index.md) what you find, including when
+    it works.
+
+The app isn't signed with an Apple account, so the first time macOS refuses to open it. Open System Settings >
+Privacy & Security and choose **Open Anyway** (macOS 15 and later), or Control-click the app and choose **Open**
+(macOS 13 and 14). You only do this once.
+
+Setup works as on Windows and Linux, and finds RPCS3's Mac app. The game renders on Vulkan through MoltenVK, which
+comes inside the app. The app doesn't update itself: when a new version is out, download its app and put it in place
+of the old one.

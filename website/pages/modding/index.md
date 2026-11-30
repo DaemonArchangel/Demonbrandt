@@ -1,0 +1,67 @@
+# Using mods
+
+Put mods in the mods folder and turn each one on or off in the game. The game then reads a mod's files in place of
+its own. Nothing is copied into the game's files, so turning a mod off gives the game back as it was.
+
+Mods for the PS3 game or for RPCS3 that replace the game's files work as they are: textures, fonts, text, models,
+parameters and scripts.
+
+## Adding a mod
+
+1. Open **Mods**, from the menu (F1) or the start screen, then **Open the mods folder.**
+2. Unpack the mod into a folder of its own there. The folder's name is the mod's name in the list.
+3. Back in the game, **Refresh the list.** The new mod is at the bottom, off.
+4. Select it to turn it on, then **Restart now.** The game restarts with it and goes straight back into your game.
+
+The game finds the mod's files inside its folder: a `PS3_GAME\USRDIR` or `USRDIR` folder, or the game's own folders
+(`menu`, `param`, `parts`...), or one wrapper folder as archives often unpack. It leaves out notes and pictures, and
+folders named `Original`, `Backup`, `Vanilla`, `Uninstall` or `Unmodded`, which mods ship to undo themselves.
+
+## The Mods screen
+
+- **The summary:** how many mods are on, a note when your changes wait for a restart (with **Restart now**), and
+  "Playing offline" when a gameplay mod is on. With a mod on, it also shows **Memory in this area** (see
+  [Memory and limits](limits.md)).
+- **Your mods:** one card per mod, in their order. Select a card to turn it on or off. Its arrows, L1 and R1, or Page
+  Up and Page Down move it up or down.
+- **Needs attention:** folders the game can't use as they are, each saying what is wrong and what to do.
+
+## The order
+
+When two mods that are on change the same file, **the higher one wins.** A card says when a mod higher in the list
+replaces some of its files: "Move this mod up to use its own."
+
+Some files are merged instead, so both mods' changes are kept: the game's parameters (the param archives), its text,
+and equipment pieces. See [Making a mod](making-mods.md#mods-that-change-the-same-file).
+
+## Online play
+
+| A mod that changes | Online play |
+|---|---|
+| Textures, fonts, menus, text, sound, movies, effects, faces, equipment models, map models, lighting and fog (`param/drawparam`) | stays on |
+| The game's parameters, map layouts, collision, characters, objects, scripts, or anything else | off for the session |
+
+A mod that changes how the game plays keeps the whole session offline, so players with and without such mods never
+meet. If Online is on in your settings, a notice at start says so and names the mods.
+
+Files the game never opens don't count: a copy of a game file a mod keeps to undo itself doesn't make it a gameplay
+mod.
+
+**Seamless co-op works with any mod,** since its games talk only to your friends' games. Everyone in the party
+should have the same mods.
+
+## Needs attention
+
+| The card says | Why | What to do |
+|---|---|---|
+| Fix it | Loose files, and the game's own files show where each goes | Press it |
+| No game files | None of the game's folders, and its files can't be put in place | Lay its files out as its notes say, as below `PS3_GAME\USRDIR` |
+| Two versions | The game's folders in two places: usually two versions or options in one download | Keep one; move the other into a folder of its own |
+| Changes the program | An `EBOOT.BIN`. This version runs its own program, built from the game's | Nothing; a version of the mod without it may work |
+| Locked files | Files locked as on the PS3 (an `NPD` `.sdat` or `.edat`) | A copy of the mod with the files unlocked, if there is one |
+| Empty | Its folders hold no files | |
+| Too many files | More than 200,000 | Check it is one mod |
+
+## On Linux
+
+Names are case-sensitive, so a mod's folders and files must be named as the game names them.
