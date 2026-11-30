@@ -1,6 +1,6 @@
 # Demonbrandt — Nintendo Switch bring-up
 
-Status: M0.1 CI and Switch OLED hardware PASS. M1a CI passed but hardware bulk test was blocked by loader heap override. M1a2 CI and hardware PASS (689.9375 MiB). M1b1 CI/hardware PASS; direct reprotection unsupported. M1b2 CI/hardware PASS. M1b3 transparent single-thread retry implemented; CI/hardware pending. This is not a playable game. Read [HANDOFF.md](../HANDOFF.md) and [DEVELOPMENT.md](../DEVELOPMENT.md) for authoritative continuity.
+Status: M0.1 CI and Switch OLED hardware PASS. M1a CI passed but hardware bulk test was blocked by loader heap override. M1a2 CI and hardware PASS (689.9375 MiB). M1b1 CI/hardware PASS; direct reprotection unsupported. M1b2 CI/hardware PASS. M1b3 CI/hardware PASS (16/16). M1b4 concurrent retry probe implemented; CI/hardware pending. This is not a playable game. Read [HANDOFF.md](../HANDOFF.md) and [DEVELOPMENT.md](../DEVELOPMENT.md) for authoritative continuity.
 
 Demonbrandt is an experimental Horizon OS / Atmosphere port of Soulbrandt (Demon's Souls, 2009).
 Target: original Switch family, including OLED, stock clocks, eventual stable 30 FPS at a suitable resolution.
@@ -54,3 +54,6 @@ Open Actions > Demonbrandt Switch M1b2 fault checkpoint. Download demonbrandt-nx
 
 ## Hardware test M1b3 (next)
 Open Actions > Demonbrandt Switch M1b3 transparent retry. Download demonbrandt-nx-m1b3-resume after successful build; run des_nx_resume.nro via title takeover at stock clocks. Return sdmc:/switch/demonbrandt-resume.log. Intentional data aborts and resume UDF traps; expected 16 trials with retry/SIMD_FP/GPR_NZCV/data PASS and retry_count=16 cleanup=PASS, M1B3_RETRY_RESULT=PASS. If crash, return last saved line and Atmosphere error. Single-thread-only probe; no general handler, read-only enforcement, GPU or game. No loader/kernel changes.
+
+## Hardware test M1b4 (next)
+Open Actions > Demonbrandt Switch M1b4 concurrent retry. Download demonbrandt-nx-m1b4-concurrent after successful build; run des_nx_concurrent.nro via title takeover at stock clocks. Return sdmc:/switch/demonbrandt-concurrent.log. Three workers x 16 trials, forced handler overlap; expect each worker retry/SIMD_FP/GPR_NZCV/data/faults=16, total_faults=48 peak_concurrent_handlers=3 active_after=0 cleanup=PASS and M1B4_CONCURRENT_RESULT=PASS. Intentional faults and resume traps may crash; send last saved line and Atmosphere error if so. Fixed slots and separate pages only, no same-page contention, general handler or true RO protection. No game/GPU, no kernel changes.
