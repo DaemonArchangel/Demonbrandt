@@ -75,3 +75,5 @@ M2a1 CI/hardware PASS, 11 checks. After Actions > Demonbrandt Switch M2a2 lifted
 
 ## Hardware test M2b1 (next)
 M2a2 CI/hardware PASS, 32/32 vector trials and prior regressions. After Actions > Demonbrandt Switch M2b1 lifted SPU DMA succeeds download demonbrandt-nx-m2b1-spu, extract des_nx_spu.nro, run via title takeover stock clocks and return sdmc:/switch/demonbrandt-spu.log. Expect 32/32 LS arithmetic/PUT/tags/mailbox/stop, commands=64 failed=0 put_hooks=32; all DMA rejection/restore checks and M2B1_SPU_RESULT=PASS. Synthetic SPU only, synchronous fast MFC engine, test channels; no complete runtime or game.
+
+M2b1 first CI run 46359462002 failed on a test-only puts counter naming collision with stdio.h. Renamed to put_count; use latest successful M2b1 artifact, not the failed run. Test procedure and acceptance criteria unchanged.

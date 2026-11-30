@@ -26,7 +26,7 @@ volatile int g_spu_goto_slow=0,g_yz_lockstep_on=0;
 void* volatile g_pm_flow_ctx=0;
 static mfc_engine engine;
 static spu_context ctx;
-static unsigned commands,failed,stops,mailboxes,puts;
+static unsigned commands,failed,stops,mailboxes,put_count;
 static uint32_t mailbox;
 static void (*entry)(spu_context*);
 static void fatal(void){nx_log("UNEXPECTED_SPU_TEST_HOOK\n");abort();}
@@ -40,7 +40,7 @@ void spu_indirect_branch_mt(spu_context* c){(void)c;fatal();}
 void spu_halt(spu_context* c){(void)c;fatal();}
 void spu_stop(spu_context* c){(void)c;++stops;}
 void spu_register_function(uint32_t addr,void (*fn)(spu_context*)){if(addr==0)entry=fn;}
-static void put_note(uint32_t a,uint32_t n){if(a!=0x30000010||n!=16)fatal();++puts;}
+static void put_note(uint32_t a,uint32_t n){if(a!=0x30000010||n!=16)fatal();++put_count;}
 void (*g_spu_put_hook)(uint32_t,uint32_t)=put_note;
 u128 spu_rdch(spu_context* c,uint32_t ch){(void)c;(void)ch;fatal();return spu_zero();}
 uint32_t spu_rchcnt(spu_context* c,uint32_t ch){(void)c;(void)ch;fatal();return 0;}
@@ -98,9 +98,9 @@ int nx_vm_test(void){
             stop_ok+=ctx.status==SPU_STATUS_STOPPED_BY_STOP&&stops==trial+1;
         }
         nx_log("SPU trials=32 ls_arithmetic=%u put=%u tags=%u mailbox=%u stop=%u commands=%u failed=%u put_hooks=%u\n",
-            get_ok,put_ok,tag_ok,mail_ok,stop_ok,commands,failed,puts);
+            get_ok,put_ok,tag_ok,mail_ok,stop_ok,commands,failed,put_count);
         ok &= check("LIFTED_GET_LS_ARITHMETIC",get_ok==32);
-        ok &= check("LIFTED_PUT",put_ok==32&&commands==64&&!failed&&puts==32);
+        ok &= check("LIFTED_PUT",put_ok==32&&commands==64&&!failed&&put_count==32);
         ok &= check("MFC_TAGS",tag_ok==32);
         ok &= check("MAILBOX",mail_ok==32);
         ok &= check("STOP",stop_ok==32);
