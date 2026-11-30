@@ -85,3 +85,6 @@ M2b1 corrected CI/hardware PASS, 21 checks, 64 DMA transfers. Open Actions > Dem
 
 ## Hardware test M2b3 (next)
 M2b2 CI/hardware PASS (29 checks, 16 coherence trials, 32 LR events). Open Actions > Demonbrandt Switch M2b3 SPU atomic core, after green CI download demonbrandt-nx-m2b3-atomic, run des_nx_atomic.nro via title takeover stock clocks, return sdmc:/switch/demonbrandt-atomic.log. Require prior checks, all nine ATOMIC_* checks, atomic LR_events=48 and M2B3_ATOMIC_RESULT=PASS. Exact GETLLAR helper, source-derived locked PUTLLC/PUTLLUC core; direct command harness only, no full dispatcher/concurrency/SPURS/GPU/game.
+
+## Hardware test M2b4 (next)
+M2b3 CI/hardware PASS (38 checks, 16 atomic trials, 48 LR events). Open Actions > Demonbrandt Switch M2b4 concurrent SPU atomics. After green CI download demonbrandt-nx-m2b4-pair, run des_nx_pair.nro via title takeover stock clocks, send sdmc:/switch/demonbrandt-pair.log. Expect GETLLAR_LOCKED_MODE=PASS, prior checks, 64 wins/64 losses/64 retries, final=128, LR_events=64, barriers=384 abort=0, eight PAIR_* checks and M2B4_PAIR_RESULT=PASS. Two native workers, locked GETLLAR, stable mapping, direct source-derived commands; no complete scheduler or GPU/game.

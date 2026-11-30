@@ -1,0 +1,55 @@
+name: Demonbrandt Switch M2b4 concurrent SPU atomics
+on:
+  push:
+    paths:
+      - 'switch/pair/**'
+      - 'switch/atomic/**'
+      - 'switch/coh/**'
+      - 'switch/spu/**'
+      - 'switch/vm/**'
+      - '.github/workflows/demonbrandt-pair.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pair:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact runtime and apply build-only overlay
+        shell: bash
+        run: |
+          set -euxo pipefail
+          pin=3b71de065cbc548e7356a7e685ded1249a70702a
+          git init out/ps3recomp
+          git -C out/ps3recomp fetch --depth=1 https://github.com/JonathanDC64/ps3recomp.git "$pin"
+          git -C out/ps3recomp checkout --detach FETCH_HEAD
+          python3 switch/atomic/prepare.py out/ps3recomp
+          git -C out/ps3recomp diff --check
+          git -C out/ps3recomp diff > out/vm-overlay.diff
+      - name: Build concurrent atomic test
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S switch/pair -B out/demonbrandt-pair -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake \
+            -DPS3RECOMP_SOURCE="$PWD/out/ps3recomp" -DCMAKE_BUILD_TYPE=Release
+          cmake --build out/demonbrandt-pair --verbose
+          cd out/demonbrandt-pair
+          test -s des_nx_pair.nro
+          sha256sum des_nx_pair.nro > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demonbrandt-nx-m2b4-pair
+          path: |
+            out/demonbrandt-pair/des_nx_pair.nro
+            out/demonbrandt-pair/SHA256SUMS
+            out/vm-overlay.diff
+            out/ps3recomp/nx_generated/spu/spu_recomp.c
+            out/ps3recomp/nx_generated/spu/spu_recomp.h
+            out/ps3recomp/nx_generated/spu/nx_atomic_core.inc
+          if-no-files-found: error
