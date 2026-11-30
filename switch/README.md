@@ -1,6 +1,6 @@
 # Demonbrandt — Nintendo Switch bring-up
 
-Status: M0.1 CI and Switch OLED hardware PASS. M1a bulk memory probe implemented; CI and hardware pending. This is not a playable game. Read [HANDOFF.md](../HANDOFF.md) and [DEVELOPMENT.md](../DEVELOPMENT.md) for authoritative continuity.
+Status: M0.1 CI and Switch OLED hardware PASS. M1a CI passed but hardware bulk test was blocked by loader heap override. M1a2 heap-backed probe implemented; CI and hardware pending. This is not a playable game. Read [HANDOFF.md](../HANDOFF.md) and [DEVELOPMENT.md](../DEVELOPMENT.md) for authoritative continuity.
 
 Demonbrandt is an experimental Horizon OS / Atmosphere port of Soulbrandt (Demon's Souls, 2009).
 Target: original Switch family, including OLED, stock clocks, eventual stable 30 FPS at a suitable resolution.
@@ -40,3 +40,8 @@ Keep desktop build unchanged during probes. The devkitPro GCC probe is not a dec
 Open Actions > Demonbrandt Switch M1a memory. After a successful run, download demonbrandt-nx-m1a-memory and extract des_nx_memory.nro to sdmc:/switch/. Run via title takeover at stock clocks. Press + after completion, return sdmc:/switch/demonbrandt-memory.log (even if failed). If crash, return last saved log line and error. No clock changes or kernel permission modifications.
 
 M1a requests 128 MiB heap, logs any loader override, and attempts ~690 MiB simultaneous independent guest backing only if reported budget has sufficient headroom. M1A_BULK_RESULT=PASS means tested bulk mapping, sentinels, holes and cleanup pass. REPROTECTION is separate; failure/unsupported does not invalidate successful bulk mapping. No deliberate faults, no game, no GPU. M0.2 Vulkan is still pending.
+
+## Hardware test M1a2 (next)
+
+M1a was blocked before allocation: loader override 3439116288 bytes, reported remaining 4050944 bytes. The requested 128 MiB heap was ignored. Do not change loader settings or shrink its heap.
+Open Actions > Demonbrandt Switch M1a2 heap backing, download demonbrandt-nx-m1a2-heapback after CI success, run des_nx_heapback.nro via title takeover at stock clocks. Return sdmc:/switch/demonbrandt-heapback.log. The probe checks 4KiB and 2MiB heap-backed transfer memory mappings, then ~690MiB if small tests pass and the loader heap is >=1GiB. M1A2_RESULT=PASS is the gate; if blocked/fails send the log anyway. No deliberate faults, permissions changes, GPU or game. See HANDOFF.md.

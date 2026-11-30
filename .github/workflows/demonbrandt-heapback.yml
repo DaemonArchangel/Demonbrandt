@@ -1,0 +1,36 @@
+name: Demonbrandt Switch M1a2 heap backing
+on:
+  push:
+    paths:
+      - 'switch/heapback/**'
+      - '.github/workflows/demonbrandt-heapback.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  heapback:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build heap-backed memory probe
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S switch/heapback -B out/demonbrandt-heapback -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build out/demonbrandt-heapback --verbose
+          cd out/demonbrandt-heapback
+          test -s des_nx_heapback.nro
+          sha256sum des_nx_heapback.nro > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demonbrandt-nx-m1a2-heapback
+          path: |
+            out/demonbrandt-heapback/des_nx_heapback.nro
+            out/demonbrandt-heapback/SHA256SUMS
+          if-no-files-found: error
