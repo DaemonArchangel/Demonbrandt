@@ -1,6 +1,6 @@
 # Demonbrandt — Nintendo Switch bring-up
 
-Status: M0.1 CI and Switch OLED hardware PASS. M1a CI passed but hardware bulk test was blocked by loader heap override. M1a2 heap-backed probe implemented; CI and hardware pending. This is not a playable game. Read [HANDOFF.md](../HANDOFF.md) and [DEVELOPMENT.md](../DEVELOPMENT.md) for authoritative continuity.
+Status: M0.1 CI and Switch OLED hardware PASS. M1a CI passed but hardware bulk test was blocked by loader heap override. M1a2 CI and hardware PASS (689.9375 MiB). M1b1 protection/remapping probe implemented; CI and hardware pending. This is not a playable game. Read [HANDOFF.md](../HANDOFF.md) and [DEVELOPMENT.md](../DEVELOPMENT.md) for authoritative continuity.
 
 Demonbrandt is an experimental Horizon OS / Atmosphere port of Soulbrandt (Demon's Souls, 2009).
 Target: original Switch family, including OLED, stock clocks, eventual stable 30 FPS at a suitable resolution.
@@ -45,3 +45,6 @@ M1a requests 128 MiB heap, logs any loader override, and attempts ~690 MiB simul
 
 M1a was blocked before allocation: loader override 3439116288 bytes, reported remaining 4050944 bytes. The requested 128 MiB heap was ignored. Do not change loader settings or shrink its heap.
 Open Actions > Demonbrandt Switch M1a2 heap backing, download demonbrandt-nx-m1a2-heapback after CI success, run des_nx_heapback.nro via title takeover at stock clocks. Return sdmc:/switch/demonbrandt-heapback.log. The probe checks 4KiB and 2MiB heap-backed transfer memory mappings, then ~690MiB if small tests pass and the loader heap is >=1GiB. M1A2_RESULT=PASS is the gate; if blocked/fails send the log anyway. No deliberate faults, permissions changes, GPU or game. See HANDOFF.md.
+
+## Hardware test M1b1 (next)
+M1a2 passed on physical hardware: small and bulk mappings, sentinels, writeback and cleanup. Open Actions > Demonbrandt Switch M1b1 protection, download demonbrandt-nx-m1b1-protection after CI success, run des_nx_protection.nro via title takeover, return sdmc:/switch/demonbrandt-protection.log. Expect M1B1_RESULT=PASS, ZERO_GUARD_EA=PASS, UNMAP_REMAP=PASS. REPROTECT_RO/NONE may be UNSUPPORTED; this is a useful finding. No intentional faults or game/GPU. If crash return last line and error. No clock or kernel changes.
