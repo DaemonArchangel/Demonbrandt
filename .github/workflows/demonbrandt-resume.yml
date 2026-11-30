@@ -1,0 +1,36 @@
+name: Demonbrandt Switch M1b3 transparent retry
+on:
+  push:
+    paths:
+      - 'switch/resume/**'
+      - '.github/workflows/demonbrandt-resume.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  resume:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build transparent retry probe
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S switch/resume -B out/demonbrandt-resume -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build out/demonbrandt-resume --verbose
+          cd out/demonbrandt-resume
+          test -s des_nx_resume.nro
+          sha256sum des_nx_resume.nro > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demonbrandt-nx-m1b3-resume
+          path: |
+            out/demonbrandt-resume/des_nx_resume.nro
+            out/demonbrandt-resume/SHA256SUMS
+          if-no-files-found: error

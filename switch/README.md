@@ -1,6 +1,6 @@
 # Demonbrandt — Nintendo Switch bring-up
 
-Status: M0.1 CI and Switch OLED hardware PASS. M1a CI passed but hardware bulk test was blocked by loader heap override. M1a2 CI and hardware PASS (689.9375 MiB). M1b1 CI/hardware PASS; direct reprotection unsupported. M1b2 controlled fault checkpoint probe implemented; CI/hardware pending. This is not a playable game. Read [HANDOFF.md](../HANDOFF.md) and [DEVELOPMENT.md](../DEVELOPMENT.md) for authoritative continuity.
+Status: M0.1 CI and Switch OLED hardware PASS. M1a CI passed but hardware bulk test was blocked by loader heap override. M1a2 CI and hardware PASS (689.9375 MiB). M1b1 CI/hardware PASS; direct reprotection unsupported. M1b2 CI/hardware PASS. M1b3 transparent single-thread retry implemented; CI/hardware pending. This is not a playable game. Read [HANDOFF.md](../HANDOFF.md) and [DEVELOPMENT.md](../DEVELOPMENT.md) for authoritative continuity.
 
 Demonbrandt is an experimental Horizon OS / Atmosphere port of Soulbrandt (Demon's Souls, 2009).
 Target: original Switch family, including OLED, stock clocks, eventual stable 30 FPS at a suitable resolution.
@@ -51,3 +51,6 @@ M1a2 passed on physical hardware: small and bulk mappings, sentinels, writeback 
 
 ## Hardware test M1b2 (next)
 Open Actions > Demonbrandt Switch M1b2 fault checkpoint. Download demonbrandt-nx-m1b2-fault after success, run des_nx_fault.nro via title takeover at stock clocks. Return sdmc:/switch/demonbrandt-fault.log. Expected READ_FAULT_CHECKPOINT=PASS, WRITE_FAULT_CHECKPOINT=PASS, GUARD_FAULT_CHECKPOINT=PASS, fault_count=3, M1B2_CHECKPOINT_RESULT=PASS. This deliberately triggers three controlled data aborts on its own synthetic guest arena, uses a bounded checkpoint and explicitly retries mapped accesses. If it crashes, return last saved log line/error. No transparent retry, concurrent recovery, SIMD preservation or game/GPU test. No kernel changes.
+
+## Hardware test M1b3 (next)
+Open Actions > Demonbrandt Switch M1b3 transparent retry. Download demonbrandt-nx-m1b3-resume after successful build; run des_nx_resume.nro via title takeover at stock clocks. Return sdmc:/switch/demonbrandt-resume.log. Intentional data aborts and resume UDF traps; expected 16 trials with retry/SIMD_FP/GPR_NZCV/data PASS and retry_count=16 cleanup=PASS, M1B3_RETRY_RESULT=PASS. If crash, return last saved line and Atmosphere error. Single-thread-only probe; no general handler, read-only enforcement, GPU or game. No loader/kernel changes.
