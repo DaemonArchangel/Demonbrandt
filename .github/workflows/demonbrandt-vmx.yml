@@ -1,0 +1,55 @@
+name: Demonbrandt Switch M2a2 lifted VMX
+on:
+  push:
+    paths:
+      - 'switch/vmx/**'
+      - 'switch/ppu/**'
+      - 'switch/elf/**'
+      - 'switch/vm/**'
+      - 'switch/sysmem/**'
+      - '.github/workflows/demonbrandt-vmx.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  vmx:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact runtime and apply build-only overlay
+        shell: bash
+        run: |
+          set -euxo pipefail
+          pin=3b71de065cbc548e7356a7e685ded1249a70702a
+          git init out/ps3recomp
+          git -C out/ps3recomp fetch --depth=1 https://github.com/JonathanDC64/ps3recomp.git "$pin"
+          git -C out/ps3recomp checkout --detach FETCH_HEAD
+          python3 switch/vmx/prepare.py out/ps3recomp out/vmx-core
+          git -C out/ps3recomp diff --check
+          git -C out/ps3recomp diff > out/vm-overlay.diff
+      - name: Build generated VMX program
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S switch/vmx -B out/demonbrandt-vmx -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake \
+            -DELF_CORE_SOURCE="$PWD/out/vmx-core/elf_core.cpp" -DPS3RECOMP_SOURCE="$PWD/out/ps3recomp" -DCMAKE_BUILD_TYPE=Release
+          cmake --build out/demonbrandt-vmx --verbose
+          cd out/demonbrandt-vmx
+          test -s des_nx_vmx.nro
+          sha256sum des_nx_vmx.nro > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demonbrandt-nx-m2a2-vmx
+          path: |
+            out/demonbrandt-vmx/des_nx_vmx.nro
+            out/demonbrandt-vmx/SHA256SUMS
+            out/vm-overlay.diff
+            out/vmx-core/elf_core.diff
+            out/vmx-core/ppu_recomp.cpp
+            out/vmx-core/ppu_recomp.h
+          if-no-files-found: error

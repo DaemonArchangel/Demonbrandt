@@ -69,3 +69,6 @@ M1c2 CI/hardware PASS (24 checks, 290.25 MiB). Open Actions > Demonbrandt Switch
 
 ## Hardware test M2a1 (next)
 M1c3 CI/hardware PASS (14 checks). After Actions > Demonbrandt Switch M2a1 generated PPU succeeds, download demonbrandt-nx-m2a1-ppu, extract des_nx_ppu.nro and run via title takeover at stock clocks. Send sdmc:/switch/demonbrandt-ppu.log. Require PPU_CONTEXT_ABI, GENERATED_FUNCTION_TABLE, LIFTED_ARITHMETIC, LIFTED_SYSCALL, LV2_ALLOCATED_MEMORY, LIFTED_SYSCALL_FAILURE, VM_SHUTDOWN and M2A1_PPU_RESULT PASS. Synthetic fixture only, actual pinned lifter output; test-only ABI, no full boot, SPU, GPU or game.
+
+## Hardware test M2a2 (next)
+M2a1 CI/hardware PASS, 11 checks. After Actions > Demonbrandt Switch M2a2 lifted VMX succeeds, download demonbrandt-nx-m2a2-vmx, extract des_nx_vmx.nro, run via title takeover at stock clocks. Return sdmc:/switch/demonbrandt-vmx.log. Expect original PPU checks and VMX trials=32 loads=32 vperm=32 vsldoi=32 vadduwm=32 vaddfp=32, all VMX checks and M2A2_VMX_RESULT=PASS. Real pinned lifter and native sse2neon, synthetic only, no GPU/game.
