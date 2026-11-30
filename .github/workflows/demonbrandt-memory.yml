@@ -1,0 +1,36 @@
+name: Demonbrandt Switch M1a memory
+on:
+  push:
+    paths:
+      - 'switch/memory/**'
+      - '.github/workflows/demonbrandt-memory.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  memory:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build memory probe
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S switch/memory -B out/demonbrandt-memory -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build out/demonbrandt-memory --verbose
+          cd out/demonbrandt-memory
+          test -s des_nx_memory.nro
+          sha256sum des_nx_memory.nro > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demonbrandt-nx-m1a-memory
+          path: |
+            out/demonbrandt-memory/des_nx_memory.nro
+            out/demonbrandt-memory/SHA256SUMS
+          if-no-files-found: error

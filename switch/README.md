@@ -1,6 +1,6 @@
 # Demonbrandt — Nintendo Switch bring-up
 
-Status: M0.1 source and CI added; build and hardware results pending. This is not a playable game.
+Status: M0.1 CI and Switch OLED hardware PASS. M1a bulk memory probe implemented; CI and hardware pending. This is not a playable game. Read [HANDOFF.md](../HANDOFF.md) and [DEVELOPMENT.md](../DEVELOPMENT.md) for authoritative continuity.
 
 Demonbrandt is an experimental Horizon OS / Atmosphere port of Soulbrandt (Demon's Souls, 2009).
 Target: original Switch family, including OLED, stock clocks, eventual stable 30 FPS at a suitable resolution.
@@ -34,3 +34,9 @@ The exact runtime dependency remains in ../ps3recomp.pin. At planning time it wa
 Relevant runtime files: runtime/memory/vm.h, runtime/ppu/tests/boot_main.cpp, runtime/spu/spu_helpers.h, runtime/platform/win32_compat.c, libs/video/rsxcore, libs/video/gpu.
 Upstream docs/120-portable-renderer.md and docs/83-what-holds-the-palace-frame.md explain the portable GPU layer and CPU synchronization bottlenecks.
 Keep desktop build unchanged during probes. The devkitPro GCC probe is not a decision to use GCC for the generated game; the runtime needs a separate Clang toolchain audit.
+
+## Hardware test M1a (next)
+
+Open Actions > Demonbrandt Switch M1a memory. After a successful run, download demonbrandt-nx-m1a-memory and extract des_nx_memory.nro to sdmc:/switch/. Run via title takeover at stock clocks. Press + after completion, return sdmc:/switch/demonbrandt-memory.log (even if failed). If crash, return last saved log line and error. No clock changes or kernel permission modifications.
+
+M1a requests 128 MiB heap, logs any loader override, and attempts ~690 MiB simultaneous independent guest backing only if reported budget has sufficient headroom. M1A_BULK_RESULT=PASS means tested bulk mapping, sentinels, holes and cleanup pass. REPROTECTION is separate; failure/unsupported does not invalidate successful bulk mapping. No deliberate faults, no game, no GPU. M0.2 Vulkan is still pending.
