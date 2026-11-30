@@ -66,3 +66,6 @@ M1c1 CI + hardware PASS, 25 checks and 515.50 MiB backed. Open Actions > Demonbr
 
 ## Hardware test M1c3 (next)
 M1c2 CI/hardware PASS (24 checks, 290.25 MiB). Open Actions > Demonbrandt Switch M1c3 ELF segment loader. After success download demonbrandt-nx-m1c3-elf, extract des_nx_elf.nro, run via title takeover at stock clocks, send sdmc:/switch/demonbrandt-elf.log. Require all checks and M1C3_ELF_RESULT=PASS. Synthetic fixture created and removed at sdmc:/switch/demonbrandt-test-elf.bin; no game files required. This is the source-derived PT_LOAD/TLS metadata core, not the full loader or game execution. 
+
+## Hardware test M2a1 (next)
+M1c3 CI/hardware PASS (14 checks). After Actions > Demonbrandt Switch M2a1 generated PPU succeeds, download demonbrandt-nx-m2a1-ppu, extract des_nx_ppu.nro and run via title takeover at stock clocks. Send sdmc:/switch/demonbrandt-ppu.log. Require PPU_CONTEXT_ABI, GENERATED_FUNCTION_TABLE, LIFTED_ARITHMETIC, LIFTED_SYSCALL, LV2_ALLOCATED_MEMORY, LIFTED_SYSCALL_FAILURE, VM_SHUTDOWN and M2A1_PPU_RESULT PASS. Synthetic fixture only, actual pinned lifter output; test-only ABI, no full boot, SPU, GPU or game.
