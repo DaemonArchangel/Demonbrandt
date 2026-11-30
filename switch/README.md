@@ -63,3 +63,6 @@ After successful Actions > Demonbrandt Switch M1c1 pinned VM, download demonbran
 
 ## Hardware test M1c2 (next)
 M1c1 CI + hardware PASS, 25 checks and 515.50 MiB backed. Open Actions > Demonbrandt Switch M1c2 memory syscalls, download demonbrandt-nx-m1c2-sysmem after CI success, run des_nx_sysmem.nro via title takeover at stock clocks and send sdmc:/switch/demonbrandt-sysmem.log. Expect all individual checks and M1C2_SYSMEM_RESULT=PASS. Tests actual pinned LV2 memory modules with explicit commit and deterministic rejected commits; no deliberate faults, full boot wrapper, reclaim, GPU or game.
+
+## Hardware test M1c3 (next)
+M1c2 CI/hardware PASS (24 checks, 290.25 MiB). Open Actions > Demonbrandt Switch M1c3 ELF segment loader. After success download demonbrandt-nx-m1c3-elf, extract des_nx_elf.nro, run via title takeover at stock clocks, send sdmc:/switch/demonbrandt-elf.log. Require all checks and M1C3_ELF_RESULT=PASS. Synthetic fixture created and removed at sdmc:/switch/demonbrandt-test-elf.bin; no game files required. This is the source-derived PT_LOAD/TLS metadata core, not the full loader or game execution. 
