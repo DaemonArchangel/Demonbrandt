@@ -201,6 +201,7 @@ add_executable(des_boot
     "${CMAKE_CURRENT_SOURCE_DIR}/des_luaheap.cpp"           # room for Lua when its heap is full
     "${CMAKE_CURRENT_SOURCE_DIR}/des_memstat.cpp"           # DES_MEMSTAT: how full the game's heaps get
     "${CMAKE_CURRENT_SOURCE_DIR}/des_vram.cpp"              # more memory for mods (docs/143)
+    "${CMAKE_CURRENT_SOURCE_DIR}/des_areas.cpp"             # new areas from mods: their effects, collision, talk
     "${CMAKE_CURRENT_SOURCE_DIR}/des_limits.cpp"            # the game's fixed limits, named when reached
     "${CMAKE_CURRENT_SOURCE_DIR}/des_sound_banks.cpp"       # character sound banks past the game's 16, with mods
     "${CMAKE_CURRENT_SOURCE_DIR}/des_plugins.cpp"           # native plugins (port/plugin/des_plugin.h)
@@ -278,6 +279,7 @@ else()
             "${CMAKE_CURRENT_SOURCE_DIR}/des_luagc.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_luaheap.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_vram.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/des_areas.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_limits.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_sound_banks.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_pantheon.cpp"

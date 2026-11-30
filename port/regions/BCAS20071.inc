@@ -100,6 +100,8 @@ DES_REGION_ADDR(0x0012F0DC, 0x0012D1B4)  /* hook des_cam_ctor */
 DES_REGION_ADDR(0x0012F19C, 0x0012D274)  /* hook des_frustum_tall */
 DES_REGION_ADDR(0x001381E8, 0x001362C0)  /* call */
 DES_REGION_ADDR(0x0014422C, 0x00142304)  /* hook des_dbgmenu_hook: the frame step has the pad device (free camera) */
+DES_REGION_ADDR(0x00145E78, 0x00143F50)  /* hook des_area_hook: cmplwi r0,8, the collision archive */
+DES_REGION_ADDR(0x00145E8C, 0x00143F64)  /* hook des_area_hook: and r9,r0,r9, the collision archive */
 DES_REGION_ADDR(0x0015AE10, 0x00158EE8)  /* call kLoadSouls */
 DES_REGION_ADDR(0x0015C878, 0x0015A950)  /* call: the debug title step's constructor */
 DES_REGION_ADDR(0x00162D0C, 0x00160DE4)  /* data kGameParamCases */
@@ -233,6 +235,7 @@ DES_REGION_ADDR(0x00313B24, 0x00311B94)  /* hook des_net_sync */
 DES_REGION_ADDR(0x003147EC, 0x0031285C)  /* hook des_ghost_rate */
 DES_REGION_ADDR(0x00314ABC, 0x00312B2C)  /* hook des_ghost_rate */
 DES_REGION_ADDR(0x00315030, 0x003130A0)  /* hook des_ghost_rate */
+DES_REGION_ADDR(0x0034E588, 0x0034C8F0)  /* hook des_area_hook: cmplwi r11,5, the talk scripts */
 DES_REGION_ADDR(0x0037A3A0, 0x00378708)  /* hook des_coop_hook: an effect's target test, the souls' byte (a friend in body form gets no soul-only effect) */
 DES_REGION_ADDR(0x0037CA58, 0x0037ADC0)  /* call */
 DES_REGION_ADDR(0x00391818, 0x0038FB80)  /* hook des_net_replay */
@@ -286,6 +289,8 @@ DES_REGION_ADDR(0x005086F8, 0x00506A60)  /* hook des_coop_hook: the event flags'
 DES_REGION_ADDR(0x00508820, 0x00506B88)  /* call des_seamless_game (by address) */
 DES_REGION_ADDR(0x00508C00, 0x00506F68)  /* hook des_coop_hook: a guest's join fills its flag copies (its own world's flags kept) */
 DES_REGION_ADDR(0x00509678, 0x005079E0)  /* hook des_coop_hook: the flags' writer (a friend's own save writes its own world's flags) */
+DES_REGION_ADDR(0x005157F8, 0x00513B60)  /* hook des_area_hook: cmplwi r31,8, the effects bank */
+DES_REGION_ADDR(0x00515810, 0x00513B78)  /* hook des_area_hook: and r9,r0,r9, the effects bank */
 DES_REGION_ADDR(0x0052C2D8, 0x0052A670)  /* call des_seamless_game (by address) */
 DES_REGION_ADDR(0x00532108, 0x00530460)  /* call des_seamless_game (by address): a member's P2P message read */
 DES_REGION_ADDR(0x00532358, 0x005306B0)  /* call des_seamless_game (by address): the host's P2P message read */
