@@ -68,7 +68,8 @@ for name,cmd in [
 # Actual adapter and generated code are direct link inputs.
 direct=[("nx_vm",repo/"switch/vm/nx_vm.cpp"),("nx_dma_range",repo/"switch/spu/dma_range.cpp"),
         ("generated_ppu",gen/"ppu_recomp.cpp"),("generated_hle",gen/"hle_nid_table.cpp"),
-        ("nx_log",repo/"switch/link/nx_log.c")]
+        ("nx_log",repo/"switch/link/nx_log.c"),
+        ("nx_newlib",repo/"switch/link/nx_newlib.c")]
 items=[(x.relative_to(root).as_posix().replace("/","__"),x,False) for x in sorted(paths)]
 items += [(n,x,True) for n,x in direct]
 def build(item):

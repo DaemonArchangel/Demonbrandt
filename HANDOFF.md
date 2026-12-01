@@ -27,7 +27,7 @@ Updated 2026-12-01. Read this first in a new chat, then DEVELOPMENT.md and switc
 | M0.4 Vulkan HAL shaders | CI + hardware PASS | 2b06b0dcdfaa9857988b28ceec66f91de11ac537 / run 46696197150; 35 checks, 10 fences, 512 pixels + orientation |
 | M0.5 combined guest VM and HAL | CI + hardware PASS | f38fe6a4a0eb76d6350d2f56916a3eec780e12af / run 46697232670; 55 logged gates, 26 fences, 692 MiB guest, 128 MiB roundtrip exact |
 | M2c1 runtime compile frontier | CI PASS 26/26 + bridge | f22082c7f7ee21e77726cf48b72ee233ab4c7ff3 / run 46702556909 |
-| M2c2 runtime link frontier | first CI blocked by script; corrected run pending | run 46703487968; baseline 26/26 + bridge PASS; fixed three pathlib glob expressions |
+| M2c2 runtime link frontier | first expanded build 292/306, archive PASS, link FAIL | run 46703791493; 14 compile failures, 188 unresolved names; platform batch pending |
 | M1b2 bounded fault checkpoint | CI + hardware PASS | e521e81fbce2968e6f6c0523c2a44423662b4139 / run 46355193427; three precise read/write/guard faults, cleanup PASS |
 | M1b3 transparent retry | CI + hardware PASS | 657c87a0262e5673cf9e65206f6fec5c312676b7 / run 46355637695; 16/16 retry, SIMD/FP, selected GPR/NZCV, data and cleanup PASS |
 | M1b4 concurrent retry | CI + hardware PASS | e297a444b5644756d553c86f0a2b40e20bfeea85 / run 46356132596; 48/48, peak 3, active 0, cleanup PASS |
@@ -53,3 +53,5 @@ M0.1: applet type 0, core mask 7 (cores 0–2), 3285 MiB total; used 3281.1367 M
 Workflow notes: devkitPro container tag latest remains floating; pin tested image digest later. Inherited desktop workflows may trigger on pushes; do not disable blindly. Preserve original M0.1 artifact.
 
 M2c2 initial run 46703487968 failed before expanded compilation: Python pathlib precedence error (str has no attribute glob) in source discovery, line 41. Original 26/26 and native bridge passed again. Correct all three third-party glob expressions (AT3, Monocypher, mbedTLS) by parenthesizing the constructed Path. No changes to runtime code or strict link criteria; expanded build/link not yet reached.
+
+M2c2 run 46703791493: 26/26 baseline + bridge PASS, 292/306 additional compile, archive PASS, strict link failed (188 parsed unresolved names). Fourteen failed TUs: SDL3 audio/pad, 4 network, fiber/ucontext, 2 mutex, RTC/timegm, 4 mbedTLS. Next overlay reuses upstream timed mutex fallback, supplies BSD socket headers, removes unused ifaddrs, Gregorian UTC conversion with validated calendar, native CSRNG entropy with error propagation, monotonic mbedTLS time, disables unused example NET/TIMING modules (TLS custom BIO remains), adds real posix_memalign. SDL3 and fiber switching deliberately outstanding; no online, TLS or hardware validation. No missing HLE definitions fabricated.

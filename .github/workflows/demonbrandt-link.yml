@@ -29,6 +29,7 @@ jobs:
           git -C out/ps3recomp fetch --depth=1 https://github.com/JonathanDC64/ps3recomp.git 3b71de065cbc548e7356a7e685ded1249a70702a
           git -C out/ps3recomp checkout --detach FETCH_HEAD
           python3 switch/runtime/prepare.py out/ps3recomp
+          python3 switch/link/prepare.py out/ps3recomp
           git -C out/ps3recomp diff --check
           git -C out/ps3recomp diff > out/link-frontier/overlay.diff
       - name: Rebuild verified 26-source baseline
