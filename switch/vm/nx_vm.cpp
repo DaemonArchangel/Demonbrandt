@@ -129,3 +129,48 @@ extern "C" int32_t nx_vm_release(){
 }
 extern "C" uint64_t nx_vm_backed_bytes(){std::lock_guard guard(lock);return backed;}
 extern "C" int nx_vm_is_unmapped(uint32_t addr){std::lock_guard guard(lock);return base&&unmapped(addr,uint64_t(addr)+1);}
+
+// Checked copies for explicit HLE boundaries. The region mutex covers both
+// validation and copying, so adapter-driven protect/release cannot race the
+// access. It does NOT synchronize ordinary guest data writes or external maps.
+// Host buffers must be valid caller-owned memory, outside the guest arena.
+namespace {
+bool owned_rw(uint64_t ea, size_t n) {
+    if(!base || poisoned || !n || ea < page || ea >= span ||
+       uint64_t(n) > span-ea || base > UINTPTR_MAX-span) return false;
+    uint64_t at=ea, end=ea+n;
+    while(at<end){
+        const Region* found=nullptr;
+        for(const auto& r:regions)
+            if(r.hi && r.lo<=at && at<r.hi){found=&r;break;}
+        if(!found || found->guard || !found->mapped) return false;
+        MemoryInfo m{};u32 pi=0;
+        const uint64_t va=base+at;
+        if(R_FAILED(svcQueryMemory(&m,&pi,va)) ||
+           m.type!=MemType_TransferMem || m.perm!=Perm_Rw ||
+           m.addr>va || !m.size || va-m.addr>=m.size) return false;
+        const uint64_t step=std::min({end-at,found->hi-at,m.size-(va-m.addr)});
+        if(!step)return false;
+        at+=step;
+    }
+    return true;
+}
+bool external_buffer(const void* p,size_t n) {
+    if(!p || !n)return false;
+    const uintptr_t lo=reinterpret_cast<uintptr_t>(p);
+    if(n>UINTPTR_MAX-lo)return false;
+    return lo+n<=base || lo>=base+span;
+}
+}
+extern "C" int nx_vm_copy_from_guest(void* dst,uint64_t ea,size_t n){
+    std::lock_guard guard(lock);
+    if(!owned_rw(ea,n)||!external_buffer(dst,n))return 0;
+    std::memcpy(dst,reinterpret_cast<const void*>(base+ea),n);
+    return 1;
+}
+extern "C" int nx_vm_copy_to_guest(uint64_t ea,const void* src,size_t n){
+    std::lock_guard guard(lock);
+    if(!owned_rw(ea,n)||!external_buffer(src,n))return 0;
+    std::memcpy(reinterpret_cast<void*>(base+ea),src,n);
+    return 1;
+}
