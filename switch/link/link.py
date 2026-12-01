@@ -8,8 +8,10 @@ p.add_argument("out",type=pathlib.Path)
 p.add_argument("--jobs",type=int,default=2)
 p.add_argument("--boot",action="store_true")
 p.add_argument("--scheduler",action="store_true")
+p.add_argument("--checked-hle",action="store_true")
 a=p.parse_args()
 if a.scheduler and not a.boot:p.error("--scheduler requires --boot")
+if a.checked_hle and not a.boot:p.error("--checked-hle requires --boot")
 root=a.root.resolve();base=a.baseline.resolve();out=a.out.resolve()
 out.mkdir(parents=True,exist_ok=True)
 repo=pathlib.Path(__file__).resolve().parents[2]
@@ -34,6 +36,7 @@ inc=[root,root/"include",root/"runtime/ppu",root/"runtime/spu",root/"third_party
 inc += [root/"libs"/x for x in dirs]
 common += ["-I"+str(x) for x in inc]
 if a.scheduler:common += ["-DNX_SCHEDULER_DIAGNOSTIC=1","-I"+str(root/"nx_generated/spu")]
+if a.checked_hle:common += ["-DNX_CHECKED_HLE_DIAGNOSTIC=1"]
 # Match the upstream non-split, no-decrypt, no optional renderer/media/UPnP
 # source collection. Platform-dependent failures are intentionally reported.
 paths=set()
@@ -96,6 +99,7 @@ direct=[("nx_vm",repo/"switch/vm/nx_vm.cpp"),("nx_dma_range",repo/"switch/spu/dm
         ("nx_fiber_swap",repo/"switch/link/nx_fiber_swap.S"),
         ("nx_pad",repo/"switch/link/nx_pad.c")]
 if a.boot:direct.append(("nx_boot_entry",repo/"switch/boot/entry.c"))
+if a.checked_hle:direct.append(("nx_checked_hle_test",repo/"switch/checked_hle/test.c"))
 if a.scheduler:direct.extend([("nx_scheduler_test",repo/"switch/scheduler/test.c"),("generated_spu",root/"nx_generated/spu/spu_recomp.c"),("nx_scheduler_log",repo/"switch/scheduler/log.c")])
 items=[(x.relative_to(root).as_posix().replace("/","__"),x,False) for x in sorted(paths)]
 items += [(n,x,True) for n,x in direct]

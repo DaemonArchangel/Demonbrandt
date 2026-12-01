@@ -7,6 +7,9 @@ u32 __nx_applet_type=AppletType_Application;
 size_t __nx_heap_size=0;
 extern int nx_synthetic_boot_main(int argc,char** argv);
 extern int nx_synthetic_cleanup(void);
+#ifdef NX_CHECKED_HLE_DIAGNOSTIC
+extern int nx_checked_hle_test(void);
+#endif
 #ifdef NX_SCHEDULER_DIAGNOSTIC
 extern int nx_scheduler_test(void);
 #endif
@@ -40,10 +43,17 @@ int main(void)
     printf("SPU_SCHEDULER=%s\n",scheduler_ok?"PASS":"FAIL");
     if(!scheduler_ok)rc=1;
 #endif
+#ifdef NX_CHECKED_HLE_DIAGNOSTIC
+    int hle_ok=rc==0&&nx_checked_hle_test();
+    printf("CHECKED_HLE=%s\n",hle_ok?"PASS":"FAIL");
+    if(!hle_ok)rc=1;
+#endif
     int clean=nx_synthetic_cleanup();
     int removed=remove(path)==0;
     printf("VM_SHUTDOWN=%s FIXTURE_REMOVE=%s boot_rc=%d\n",clean?"PASS":"FAIL",removed?"PASS":"FAIL",rc);
-#ifdef NX_SCHEDULER_DIAGNOSTIC
+#if defined(NX_CHECKED_HLE_DIAGNOSTIC)
+    printf("M2C5B_HLE_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
+#elif defined(NX_SCHEDULER_DIAGNOSTIC)
     printf("M2C4B_DMA_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
 #else
     printf("M2C3_BOOT_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
