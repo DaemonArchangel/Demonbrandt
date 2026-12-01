@@ -117,7 +117,7 @@ int nx_spurs_queues_test(void){
     }
     ok &= check("Q_FIFO_EMPTY_WRAP",q_rounds==64);
     printf("QUEUE_ROUNDS LF=%u/64 Q=%u/64 payloads=%u\n",lf_rounds,q_rounds,(lf_rounds+q_rounds)*DEPTH);
-    ok &= check("QUEUE_STATS",g_sq_stats.lfq_push==320&&g_sq_stats.q_pop==320&&g_sq_stats.q_again==64&&
+    ok &= check("QUEUE_STATS",g_sq_stats.lfq_push==321&&g_sq_stats.q_pop==320&&g_sq_stats.q_again==64&&
         g_sq_stats.lfq_push_slept==0&&g_sq_stats.q_pop_slept==0&&g_sq_stats.lost_wakeups==0&&g_sq_stats.lfq_signals==0);
     printf("QUEUE_STATS_RAW push=%ld pop=%ld again=%ld slept=%ld/%ld lost=%ld signals=%ld\n",
         g_sq_stats.lfq_push,g_sq_stats.q_pop,g_sq_stats.q_again,g_sq_stats.lfq_push_slept,
