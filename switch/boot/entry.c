@@ -1,0 +1,39 @@
+#include <switch.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "boot_fixture.h"
+u32 __nx_applet_type=AppletType_Application;
+size_t __nx_heap_size=0;
+extern int nx_synthetic_boot_main(int argc,char** argv);
+extern int nx_synthetic_cleanup(void);
+int main(void)
+{
+    const char* path="sdmc:/switch/demonbrandt-m2c3.elf";
+    // Separate streams because the upstream loader changes stdout buffering.
+    if(!freopen("sdmc:/switch/demonbrandt-boot.log","w",stdout))return 1;
+    setvbuf(stdout,NULL,_IONBF,0);
+    if(!freopen("sdmc:/switch/demonbrandt-boot-stderr.log","w",stderr)){
+        puts("STDERR_OPEN=FAIL");return 1;
+    }
+    setvbuf(stderr,NULL,_IONBF,0);
+    printf("M2c3 synthetic boot; applet=%d; GCC=%s\n",(int)appletGetAppletType(),__VERSION__);
+    FILE* f=fopen(path,"wb");
+    if(!f){puts("FIXTURE_WRITE=FAIL");return 1;}
+    size_t n=fwrite(boot_fixture,1,sizeof boot_fixture,f);
+    int close_rc=fclose(f);
+    if(n!=sizeof boot_fixture||close_rc){puts("FIXTURE_WRITE=FAIL");remove(path);return 1;}
+    puts("FIXTURE_WRITE=PASS");
+    setenv("PS3_VFS_ROOT","sdmc:/switch",1);
+    setenv("PS3_BOOT_PATH","/dev_bdvd/PS3_GAME/USRDIR/EBOOT.BIN",1);
+    setenv("PS3_NET_ONLINE","0",1);
+    unsetenv("PSNR_SERVER");unsetenv("PS3_ARGV");
+    char* av[]={(char*)"demonbrandt-boot",(char*)path,NULL};
+    int rc=nx_synthetic_boot_main(2,av);
+    int clean=nx_synthetic_cleanup();
+    int removed=remove(path)==0;
+    printf("VM_SHUTDOWN=%s FIXTURE_REMOVE=%s boot_rc=%d\n",clean?"PASS":"FAIL",removed?"PASS":"FAIL",rc);
+    printf("M2C3_BOOT_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
+    fflush(stdout);fflush(stderr);
+    return rc==0&&clean&&removed?0:1;
+}
