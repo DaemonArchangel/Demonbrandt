@@ -7,6 +7,9 @@ u32 __nx_applet_type=AppletType_Application;
 size_t __nx_heap_size=0;
 extern int nx_synthetic_boot_main(int argc,char** argv);
 extern int nx_synthetic_cleanup(void);
+#ifdef NX_QUEUE_PEER_DIAGNOSTIC
+extern int nx_queue_peer_test(void);
+#endif
 #ifdef NX_SPURS_QUEUES_DIAGNOSTIC
 extern int nx_spurs_queues_test(void);
 #endif
@@ -59,10 +62,17 @@ int main(void)
     printf("SPURS_QUEUES=%s\n",queue_ok?"PASS":"FAIL");
     if(!queue_ok)rc=1;
 #endif
+#ifdef NX_QUEUE_PEER_DIAGNOSTIC
+    int peer_ok=rc==0&&nx_queue_peer_test();
+    printf("SPU_QUEUE_PEER=%s\n",peer_ok?"PASS":"FAIL");
+    if(!peer_ok)rc=1;
+#endif
     int clean=nx_synthetic_cleanup();
     int removed=remove(path)==0;
     printf("VM_SHUTDOWN=%s FIXTURE_REMOVE=%s boot_rc=%d\n",clean?"PASS":"FAIL",removed?"PASS":"FAIL",rc);
-#if defined(NX_SPURS_QUEUES_DIAGNOSTIC)
+#if defined(NX_QUEUE_PEER_DIAGNOSTIC)
+    printf("M2C8_QUEUE_PEER_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
+#elif defined(NX_SPURS_QUEUES_DIAGNOSTIC)
     printf("M2C7_QUEUES_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
 #elif defined(NX_CHECKED_HLE_DIAGNOSTIC)
     printf("M2C5B_HLE_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
