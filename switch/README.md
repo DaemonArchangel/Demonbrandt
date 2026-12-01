@@ -109,3 +109,5 @@ M0.5 CI/hardware PASS: 55 logged checks, 26 fences, 692 MiB guest, 128 MiB round
 M2c1 first report 46698601370: 17/26 TUs compiled, 9 blocked by desktop headers. Next overlay guards Linux syscall header, provides static image-base diagnostics without symbol/path resolution, and replaces platform file mmap with bounded 64 MiB owned snapshot. No runtime linking or hardware test; check next M2c1 report.
 
 M2c1 second compile 21/26 (run 46700443246); PPU HLE/FS/sysprx and cellSpurs now compile. Third patch adds native thread CPU ticks and stack bounds, guarded explicit stack sizing. No NRO; three desktop memory/exception files remain blockers.
+
+M2c1 third compile 23/26 + native bridge PASS (46701051416). Fourth overlay routes actual boot/loader through sparse VM, explicit ELF/TLS/stack commits and checked guest reads. Win32 compatibility memory/exception implementation remains blocked. No new NRO or hardware test.

@@ -7,3 +7,6 @@ Run 46698601370: 17/26 compiled. Seven blocked by sys/syscall.h, one by sys/mman
 
 ## Second CI result
 21/26 compiled (46700443246). Third patch adds separately compiled native thread bridge, conservative explicit stack sizing and native CPU-time profiling with unavailable-counter handling. No desktop mmap or signal stubs; 3 memory/exception TUs expected to remain red. No runtime link or hardware test.
+
+## Third CI result
+23/26 compiled plus native platform bridge PASS (46701051416). Fourth overlay prepare_boot.py modifies actual boot and loader, sparse native VM instead of desktop mmap, checked segments/TLS/stack and selected range checks. Low-address audit only, not a reservation or exception handler. No automatic commitment, no general fault recovery, no full HLE/RSX audit. win32_compat.c still blocked; compile only, no NRO.
