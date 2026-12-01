@@ -1,0 +1,89 @@
+name: Demonbrandt Switch M0.5 combined guest VM and HAL
+on:
+  push:
+    paths:
+      - 'switch/joint/**'
+      - 'switch/draw/**'
+      - 'switch/vm/**'
+      - 'switch/hal/**'
+      - '.github/workflows/demonbrandt-joint.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  caps:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch pinned NXVK source and verified portlib
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p out/nxvk out/portlib
+          git init out/nxvk
+          git -C out/nxvk fetch --depth=1 https://github.com/nx-mod/vulkan-nx.git a54ad7e09d96e12a506f7a82e50d7613a2c33a34
+          git -C out/nxvk checkout --detach FETCH_HEAD
+          curl --fail --location --retry 3 -o out/nxvk.tar.xz https://github.com/nx-mod/vulkan-nx/releases/download/v26.2.2-nx1/nxvk-switch-portlib-26.2.2.tar.xz
+          echo 'd1e322f3f3ed63fe6e8f4443669b169062ef4835cdb933621bb895e562c6db05  out/nxvk.tar.xz' | sha256sum -c -
+          tar -xJf out/nxvk.tar.xz -C out/portlib
+          test -s out/portlib/lib/libnvk.a
+          test -s out/portlib/lib/libnvk_support.a
+          dkp-pacman -S --needed --noconfirm switch-zlib switch-libexpat
+          test -s /opt/devkitpro/portlibs/switch/lib/libexpat.a
+          test -s /opt/devkitpro/portlibs/switch/lib/libz.a
+      - name: Fetch exact ps3recomp HAL and apply overlay
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git init out/ps3recomp
+          git -C out/ps3recomp fetch --depth=1 https://github.com/JonathanDC64/ps3recomp.git 3b71de065cbc548e7356a7e685ded1249a70702a
+          git -C out/ps3recomp checkout --detach FETCH_HEAD
+          python3 switch/draw/prepare.py out/ps3recomp
+          python3 switch/vm/prepare.py out/ps3recomp
+          git -C out/ps3recomp diff --check
+          git -C out/ps3recomp diff > out/hal-overlay.diff
+      - name: Build standalone GPL HAL probe
+        shell: bash
+        run: |
+          set -euxo pipefail
+          D=/opt/devkitpro
+          CC=$D/devkitA64/bin/aarch64-none-elf-gcc
+          CXX=$D/devkitA64/bin/aarch64-none-elf-g++
+          mkdir -p out/gpu
+          flags=(-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE -ffunction-sections -fdata-sections -D__SWITCH__ -D_GNU_SOURCE -D_DEFAULT_SOURCE -DPS3RECOMP_RSX_HAL -DPS3RECOMP_RSX_HAL_VULKAN -Iout/ps3recomp -Iswitch/vm -Iswitch/joint -Iout/ps3recomp/third_party/volk -Iout/ps3recomp/libs/video/gpu -Iout/ps3recomp/libs/video/tests -Iout/nxvk/include -Iout/nxvk/switch/smoke -I"$D/libnx/include" -O2 -Wall)
+          "$CC" "${flags[@]}" -c switch/joint/test_joint.c -o out/gpu/caps.o
+          "$CC" "${flags[@]}" -c switch/joint/guest.c -o out/gpu/guest.o
+          "$CXX" "${flags[@]}" -std=gnu++23 -c switch/vm/nx_vm.cpp -o out/gpu/nx_vm.o
+          for src in vm_local vm_sysmem; do
+            "$CC" "${flags[@]}" -c "out/ps3recomp/runtime/memory/$src.c" -o "out/gpu/$src.o"
+          done
+          for src in gpu_vk gpu_vk_desc gpu_vk_mem gpu_vk_pipe gpu_vk_swap; do
+            "$CC" "${flags[@]}" -c "out/ps3recomp/libs/video/gpu/$src.c" -o "out/gpu/$src.o"
+          done
+          "$CC" "${flags[@]}" -c out/ps3recomp/third_party/volk/volk.c -o out/gpu/volk.o
+          "$CC" "${flags[@]}" -c out/nxvk/switch/smoke/nvk_compat.c -o out/gpu/compat.o
+          "$CXX" -specs="$D/libnx/switch.specs" -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE -Wl,--gc-sections -Wl,-u,vk_icdGetInstanceProcAddr -L"$D/portlibs/switch/lib" -L"$D/libnx/lib" -o out/gpu/caps.elf out/gpu/*.o -Wl,--whole-archive out/portlib/lib/libnvk.a -Wl,--no-whole-archive -Wl,--start-group out/portlib/lib/libnvk_support.a -lz -lexpat -lnx -lc -lm -lstdc++ -pthread -Wl,--end-group
+          "$D/tools/bin/nacptool" --create "Demonbrandt Joint" "Demonbrandt" "0.1.0" out/gpu/caps.nacp
+          "$D/tools/bin/elf2nro" out/gpu/caps.elf out/gpu/des_nx_joint.nro --nacp=out/gpu/caps.nacp
+          cd out/gpu
+          sha256sum des_nx_joint.nro > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demonbrandt-nx-m05-joint
+          path: |
+            out/gpu/des_nx_joint.nro
+            out/gpu/SHA256SUMS
+            switch/joint/
+            switch/vm/nx_vm.cpp
+            switch/vm/nx_vm.h
+            switch/vm/prepare.py
+            switch/draw/prepare.py
+            switch/hal/prepare.py
+            out/ps3recomp/libs/video/tests/nx_draw_helpers.inc
+            out/hal-overlay.diff
+            .github/workflows/demonbrandt-joint.yml
+          if-no-files-found: error

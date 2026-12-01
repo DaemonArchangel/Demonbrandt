@@ -99,3 +99,6 @@ M0.2 corrected CI/hardware PASS (16 checks, Vulkan 1.4.354, all 7 hard requireme
 
 ## Hardware test M0.4 (next)
 M0.3 CI/hardware PASS, all 17 HAL gates, 65536 bytes and 1024 pixels exact. After Actions > Demonbrandt Switch M0.4 Vulkan HAL shaders succeeds run des_nx_draw.nro from demonbrandt-nx-m04-draw via title takeover stock clocks. Return sdmc:/switch/demonbrandt-draw.log. Require old regressions, DRAW_SAMPLED_PIXELS, DRAW_SWIZZLED_PIXELS, DRAW_ORIENTATION, M04_DRAW_RESULT=PASS. Actual pinned synthetic shaders and guest-style descriptor layout, no RSX compilation, WSI or game.
+
+## Hardware test M0.5 (next)
+M0.4 CI/hardware PASS (35 checks, ten fences, 512 shader pixels and orientation). After Actions > Demonbrandt Switch M0.5 combined guest VM and HAL succeeds, run des_nx_joint.nro from demonbrandt-nx-m05-joint via title takeover stock clocks. Return sdmc:/switch/demonbrandt-joint.log. Require 692 MiB guest backing, prior draw checks, 128 MiB GPU roundtrip (8 x 16 MiB), guest data/sentinels before/after teardown and M05_JOINT_RESULT=PASS. See switch/joint/README.md for scope and provenance.
