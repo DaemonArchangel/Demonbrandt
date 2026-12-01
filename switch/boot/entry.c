@@ -77,7 +77,7 @@ int main(void)
 #endif
     printf("VM_SHUTDOWN=%s FIXTURE_REMOVE=%s boot_rc=%d\n",clean?"PASS":"FAIL",removed?"PASS":"FAIL",rc);
 #if defined(NX_QUEUE_EVENTS_DIAGNOSTIC)
-    printf("M2C9B_QUEUE_EVENTS_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
+    printf("M2C9C_QUEUE_EVENTS_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
 #elif defined(NX_QUEUE_PEER_DIAGNOSTIC)
     printf("M2C8_QUEUE_PEER_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
 #elif defined(NX_SPURS_QUEUES_DIAGNOSTIC)
@@ -89,6 +89,9 @@ int main(void)
 #else
     printf("M2C3_BOOT_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
 #endif
-    fflush(stdout);fflush(stderr);
+    fflush(stdout);
+#ifndef NX_QUEUE_EVENTS_DIAGNOSTIC
+    fflush(stderr);
+#endif
     return rc==0&&clean&&removed?0:1;
 }

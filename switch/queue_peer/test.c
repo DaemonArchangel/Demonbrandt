@@ -10,6 +10,7 @@
 #ifdef NX_QUEUE_EVENTS_DIAGNOSTIC
 #include "runtime/syscalls/sys_event.h"
 #include <time.h>
+#include <errno.h>
 extern int nx_scheduler_log(const char*,...) __attribute__((format(printf,1,2)));
 extern int nx_scheduler_flush(void);
 #endif
@@ -94,8 +95,18 @@ void nx_event_received(uint32_t eq,const ppu_context* c){
 // The raw file is authoritative; a zero logger error counter alone is not.
 int nx_event_log_integrity(void){
     int flush_ok=nx_scheduler_flush()==0;
+    int flush_errno=flush_ok?0:errno;
+    // All workers have joined and VM cleanup is complete. Release the SD
+    // write handle before opening the same file for reading. Do not use
+    // stderr (including nx_scheduler_log/flush) after this point.
+    int writer_ok=fclose(stderr)==0;
+    int writer_errno=writer_ok?0:errno;
+    printf("EVENT_STDERR_WRITER flush=%s errno=%d close=%s errno=%d\n",
+        flush_ok?"PASS":"FAIL",flush_errno,writer_ok?"PASS":"FAIL",writer_errno);
+    if(!flush_ok||!writer_ok){puts("EVENT_STDERR_INTEGRITY=FAIL writer");return 0;}
+    errno=0;
     FILE* f=fopen("sdmc:/switch/demonbrandt-boot-stderr.log","rb");
-    if(!f){puts("EVENT_STDERR_INTEGRITY=FAIL open");return 0;}
+    if(!f){int err=errno;printf("EVENT_STDERR_INTEGRITY=FAIL open errno=%d\n",err);return 0;}
     unsigned bytes=0,bad=0,receives=0,stops=0,joins=0,overlong=0;
     char line[1024];size_t used=0;
     int ch;
@@ -114,7 +125,7 @@ int nx_event_log_integrity(void){
     int read_ok=!ferror(f);
     int close_ok=fclose(f)==0;
     unsigned errors=nx_scheduler_log_failures();
-    int ok=flush_ok&&read_ok&&close_ok&&bytes&&!bad&&!used&&!overlong&&
+    int ok=flush_ok&&writer_ok&&read_ok&&close_ok&&bytes&&!bad&&!used&&!overlong&&
         receives==8&&stops==8&&joins==8&&errors==0;
     printf("EVENT_STDERR bytes=%u bad=%u receives=%u stops=%u joins=%u overlong=%u logger_errors=%u\n",
         bytes,bad,receives,stops,joins,overlong,errors);
