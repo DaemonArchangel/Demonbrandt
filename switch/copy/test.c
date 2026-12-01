@@ -27,7 +27,9 @@ int nx_checked_copy_test(void){
         memset(output,0,sizeof output);
         ok &= check("CROSS_REGION_WRITE",nx_vm_copy_to_guest(b-16,input,sizeof input));
         ok &= check("CROSS_REGION_READ",nx_vm_copy_from_guest(output,b-16,sizeof output)&&!memcmp(input,output,sizeof input));
-        ok &= check("ENDPOINT_BYTES",vm_read8(b-16)==input[0]&&vm_read8(b+15)==input[31]);
+        // Independently inspect the two known-mapped endpoints, not the copy API.
+        ok &= check("ENDPOINT_BYTES",*(const uint8_t*)vm_to_host(b-16)==input[0]&&
+            *(const uint8_t*)vm_to_host(b+15)==input[31]);
         ok &= check("SEED_HOLE_EDGE",nx_vm_copy_to_guest(hole-16,sentinel,16));
         memset(output,0xa5,sizeof output);
         ok &= check("HOLE_READ_ATOMIC_REJECT",!nx_vm_copy_from_guest(output,hole-16,32)&&all(output,32,0xa5));
