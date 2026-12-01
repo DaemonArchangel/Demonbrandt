@@ -118,3 +118,75 @@ void plat_file_unmap(plat_file_map* m)
 '''+s[begin:end]+"#endif\n\n"+s[end:]
 p.write_text(s)
 print("NX header guards, static image diagnostics, bounded file snapshots applied.")
+
+
+# libnx's pthread implementation does not publish PTHREAD_STACK_MIN.
+# Explicit NX floor is a conservative project policy, not an OS ABI constant.
+p=root/"runtime/platform/plat_posix.c"
+s=p.read_text()
+def once(old,new):
+    global s
+    assert s.count(old)==1,(old,s.count(old))
+    s=s.replace(old,new,1)
+once('#include "plat.h"','#include "plat.h"\n#ifdef __SWITCH__\n#include "nx_platform.h"\n#endif')
+once("        size_t page = (size_t)sysconf(_SC_PAGESIZE);\n        if (page == 0) page = 4096;\n        if (stack < (size_t)PTHREAD_STACK_MIN) stack = (size_t)PTHREAD_STACK_MIN;\n        stack = (stack + page - 1) & ~(page - 1);",'''#ifdef __SWITCH__
+        const size_t page=4096;
+        if(stack<64u*1024)stack=64u*1024;
+        if(stack>SIZE_MAX-(page-1)){pthread_attr_destroy(&attr);return 0;}
+#else
+        size_t page = (size_t)sysconf(_SC_PAGESIZE);
+        if (page == 0) page = 4096;
+        if (stack < (size_t)PTHREAD_STACK_MIN) stack = (size_t)PTHREAD_STACK_MIN;
+#endif
+        stack = (stack + page - 1) & ~(page - 1);''')
+# Do not silently replace a requested deep stack with a small default on NX.
+once("    return stack_reserve != 0 && start_detached(fn, arg, 0);",'''#ifdef __SWITCH__
+    return 0;
+#else
+    return stack_reserve != 0 && start_detached(fn, arg, 0);
+#endif''')
+once("    if (!t_stack_hi) {\n#if defined(__APPLE__)",'''    if (!t_stack_hi) {
+#if defined(__SWITCH__)
+        nx_thread_stack_range(&t_stack_lo,&t_stack_hi);
+#elif defined(__APPLE__)''')
+p.write_text(s)
+
+# Both CPU-clock users need real thread execution time, not a wall clock.
+# The profiling and optional slowdown paths explicitly handle an unavailable
+# kernel counter so a failed query cannot wedge a busy loop.
+p=root/"runtime/spu/spu_channels.c"
+s=p.read_text()
+once('#include "spu_dma.h"','#include "spu_dma.h"\n#ifdef __SWITCH__\n#include "nx_platform.h"\n#endif')
+once("#else\n    struct timespec ts;\n    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return 0;", "#elif defined(__SWITCH__)\n    return nx_thread_cpu_ns();\n#else\n    struct timespec ts;\n    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return 0;")
+once("#else\n    struct timespec ts;\n    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);", "#elif defined(__SWITCH__)\n    return nx_thread_cpu_ns();\n#else\n    struct timespec ts;\n    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);")
+once("    const double cpu_s = (double)(cpu - cpu0) / 1e9;",'''#ifdef __SWITCH__
+    if(cpu==UINT64_MAX || cpu0==UINT64_MAX || cpu<cpu0){
+        fprintf(stderr,"[spu-rate] native thread CPU time unavailable; sample skipped%c",10);
+        t0=0;return;
+    }
+#endif
+    const double cpu_s = (double)(cpu - cpu0) / 1e9;''')
+once("    if (base && now > base) {\n        const unsigned long long until = now + (unsigned long long)((double)(now - base) * (factor - 1.0));\n        while (spu_slow_thread_clock() < until) YieldProcessor();\n    }",'''#ifdef __SWITCH__
+    if(base && base!=UINT64_MAX && now!=UINT64_MAX && now>base && factor>1.0){
+        double delay=(double)(now-base)*(factor-1.0);
+        // A debugging knob must not spin indefinitely or overflow.
+        if(delay>100000000.0)delay=100000000.0;
+        const unsigned long long until=now+(unsigned long long)delay;
+        LARGE_INTEGER wall0,wall,freq;
+        QueryPerformanceCounter(&wall0);QueryPerformanceFrequency(&freq);
+        for(;;){
+            unsigned long long tick=spu_slow_thread_clock();
+            if(tick==UINT64_MAX||tick>=until)break;
+            QueryPerformanceCounter(&wall);
+            if(wall.QuadPart-wall0.QuadPart>=freq.QuadPart/4)break;
+            YieldProcessor();
+        }
+    }
+#else
+    if (base && now > base) {
+        const unsigned long long until = now + (unsigned long long)((double)(now - base) * (factor - 1.0));
+        while (spu_slow_thread_clock() < until) YieldProcessor();
+    }
+#endif''')
+p.write_text(s)
+print("NX thread CPU counter and native stack bounds overlay applied.")

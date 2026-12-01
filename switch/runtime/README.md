@@ -4,3 +4,6 @@ After M0.5 hardware PASS, shift to integrating real monolithic runtime rather th
 
 ## First CI results
 Run 46698601370: 17/26 compiled. Seven blocked by sys/syscall.h, one by sys/mman.h (plat_posix), one by dlfcn.h (ppu_fs). Next overlay guards Linux header, resolves static image base from libnx linker symbols only, uses bounded 64 MiB file snapshot instead of plat_posix mmap. No fake mmap or signal handlers; downstream platform and boot blockers remain. No new NRO.
+
+## Second CI result
+21/26 compiled (46700443246). Third patch adds separately compiled native thread bridge, conservative explicit stack sizing and native CPU-time profiling with unavailable-counter handling. No desktop mmap or signal stubs; 3 memory/exception TUs expected to remain red. No runtime link or hardware test.

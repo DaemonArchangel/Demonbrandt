@@ -19,7 +19,7 @@ common=["-march=armv8-a+crc+crypto","-mtune=cortex-a57","-mtp=soft","-fPIE",
         "-DPPU_VM_NO_INLINE=1","-DPS3RECOMP_NO_DECRYPT","-Werror=attributes",
         "-fno-strict-aliasing","-ffp-contract=off"]
 inc=[root,root/"include",root/"runtime/ppu",root/"runtime/spu",
-     root/"third_party/mbedtls/include",repo/"switch/vm",repo/"switch/spu",
+     root/"third_party/mbedtls/include",repo/"switch/vm",repo/"switch/spu",repo/"switch/runtime",
      d/"libnx/include",d/"portlibs/switch/include"]
 inc += [root/"libs"/x for x in ("system","filesystem","input","audio","video","network","spurs","sync","codec","font","misc")]
 common += ["-I"+str(x) for x in inc]
@@ -59,19 +59,28 @@ def build(src):
     log.write_text(shlex.join(cmd)+"\n"+body)
     first=next((x.strip() for x in body.splitlines() if re.search(r"(fatal error|error):",x)), "")
     return {"source":src,"status":status,"returncode":rc,"seconds":round(time.monotonic()-start,2),"first_error":first,"log":log.name}
+# Native bridge is compiled separately to preserve the 26-source comparison.
+bridge=repo/"switch/runtime/nx_platform.c"
+bridge_cmd=[str(cc),*common,"-std=gnu11","-Werror=implicit-function-declaration","-c",str(bridge),"-o",str(out/"nx_platform.o")]
+bp=subprocess.run(bridge_cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors="replace",timeout=180)
+(out/"nx_platform.log").write_text(shlex.join(bridge_cmd)+"\\n"+bp.stdout)
+bridge_ok=bp.returncode==0 and (out/"nx_platform.o").is_file()
+print("NX_PLATFORM_BRIDGE="+("PASS" if bridge_ok else "FAIL"),flush=True)
+if not bridge_ok: print(bp.stdout,flush=True)
 with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as pool:
     results=list(pool.map(build,sources))
 passed=sum(x["status"]=="PASS" for x in results)
 report={"pin":subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True).strip(),
         "compiler":subprocess.check_output([str(cc),"--version"],text=True).splitlines()[0],
-        "compiled":passed,"total":len(results),"scope":"compile only; no link/boot or hardware acceptance",
+        "compiled":passed,"total":len(results),"nx_platform_bridge":"PASS" if bridge_ok else "FAIL","scope":"compile only; no link/boot or hardware acceptance",
         "results":results}
 (out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
 lines=["# M2c1 runtime compile frontier","",
-       f"{passed}/{len(results)} translation units compiled. No link or hardware test.","",
+       f"{passed}/{len(results)} translation units compiled. No link or hardware test.",
+       "Native platform bridge: "+("PASS" if bridge_ok else "FAIL"),"",
        "| Source | Status | First error |","|---|---|---|"]
 for r in results:
     lines.append("| "+r["source"]+" | "+r["status"]+" | "+r["first_error"].replace("|","\\|").replace("\n"," ")+" |")
 (out/"report.md").write_text("\n".join(lines)+"\n")
 print("\n".join(lines),flush=True)
-raise SystemExit(0 if passed==len(results) else 1)
+raise SystemExit(0 if passed==len(results) and bridge_ok else 1)
