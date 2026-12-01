@@ -7,6 +7,29 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef NX_QUEUE_CONTENTION_DIAGNOSTIC
+#include <time.h>
+extern int nx_scheduler_log(const char*,...) __attribute__((format(printf,1,2)));
+extern int nx_scheduler_flush(void);
+static unsigned conflict_phase;
+static void conflict_wait(unsigned want){
+    struct timespec delay={0,1000000};
+    for(unsigned i=0;i<3000;++i){
+        if(__atomic_load_n(&conflict_phase,__ATOMIC_ACQUIRE)==want)return;
+        nanosleep(&delay,NULL);
+    }
+    nx_scheduler_log("CONFLICT_GATE_TIMEOUT want=%u actual=%u\n",want,
+        __atomic_load_n(&conflict_phase,__ATOMIC_ACQUIRE));
+    nx_scheduler_flush();abort();
+}
+static void conflict_set(unsigned phase){
+    __atomic_store_n(&conflict_phase,phase,__ATOMIC_RELEASE);
+}
+void nx_queue_conflict_gate(unsigned phase){
+    conflict_set(phase);
+    conflict_wait(phase+1);
+}
+#endif
 #ifdef NX_QUEUE_EVENTS_DIAGNOSTIC
 #include "runtime/syscalls/sys_event.h"
 #include <time.h>
@@ -160,16 +183,29 @@ int nx_queue_peer_test(void){
     unsigned char in[64],out[64],lf[128],q[128],sent[16];
     memset(sent,0xa5,sizeof sent);
     unsigned rounds=0;
+#ifdef NX_QUEUE_CONTENTION_DIAGNOSTIC
+    unsigned rejected=0;
+#endif
     for(unsigned round=0;round<8;++round){
         unsigned start=(round*4)%8,end=(start+4)%8;
         for(unsigned i=0;i<4;++i){
             payload(in+i*16,round*4+i,0);payload(out+i*16,round*4+i,7);
+#ifdef NX_QUEUE_CONTENTION_DIAGNOSTIC
+            if(i==3)continue;
+#endif
             if(!nx_vm_copy_to_guest(SRC,in+i*16,16)||!hle(0x8A85674D,0,LF,SRC,0,0,0,0,0))return 0;
         }
+#ifdef NX_QUEUE_CONTENTION_DIAGNOSTIC
+        if(!check("PEER_INPUT",equal(LB,in,48)&&sq_rd16(LF)==start&&sq_rd16(LF+8)==(start+3)%8&&
+             sq_rd32(Q)==start&&sq_rd32(Q+4)==start))return 0;
+        if(!nx_vm_copy_from_guest(q,Q,128))return 0;
+        q[7]^=4;
+#else
         if(!check("PEER_INPUT",equal(LB,in,64)&&sq_rd16(LF)==start&&sq_rd16(LF+8)==end&&
              sq_rd32(Q)==start&&sq_rd32(Q+4)==start))return 0;
         if(!nx_vm_copy_from_guest(lf,LF,128)||!nx_vm_copy_from_guest(q,Q,128))return 0;
         lf[1]^=4;lf[7]^=4;q[7]^=4;
+#endif
         if(!nx_vm_copy_to_guest(QB-16,sent,16)||!nx_vm_copy_to_guest(QB+64,sent,16))return 0;
         memset(vm_base+QB,0xa5,64);
         put(GROUP,0);put(TID,0);put(CAUSE,0xffffffff);put(STATUS,0xffffffff);put(EXIT,0xffffffff);
@@ -184,7 +220,28 @@ int nx_queue_peer_test(void){
         long lost_before=g_sq_stats.lost_wakeups;
         if(!nx_vm_copy_to_guest(DST-16,sent,16)||!nx_vm_copy_to_guest(DST+16,sent,16))return 0;
 #endif
+#ifdef NX_QUEUE_CONTENTION_DIAGNOSTIC
+        conflict_set(0);
+#endif
         if(!call(SYS_SPU_THREAD_GROUP_START,gid,0,0,0,0,0))abort();
+#ifdef NX_QUEUE_CONTENTION_DIAGNOSTIC
+        conflict_wait(1);
+        // Worker has completed GETLLAR and is parked at the status read.
+        // The real HLE push publishes a fourth entry on the reserved line.
+        int contested=nx_vm_copy_to_guest(SRC,in+48,16)&&
+            hle(0x8A85674D,0,LF,SRC,0,0,0,0,0)&&equal(LB,in,64)&&
+            sq_rd16(LF)==start&&sq_rd16(LF+8)==end&&sq_rd16(LF+0xe)==end&&
+            nx_vm_copy_from_guest(lf,LF,128);
+        if(!contested)abort();
+        conflict_set(2);
+        conflict_wait(3);
+        // Check the failed conditional store did not change ANY metadata.
+        int preserved=equal(LF,lf,128)&&equal(LB,in,64);
+        lf[1]^=4;lf[7]^=4;
+        conflict_set(4);
+        // Worker must read status==1, then obtain a fresh reservation and
+        // publish normally. Exit status and final bytes verify that path.
+#endif
 #ifdef NX_QUEUE_EVENTS_DIAGNOSTIC
         int woke=hle(0x91066667,0,Q,DST,1,0,0,0,0)&&equal(DST,out,16)&&
             equal(DST-16,sent,16)&&equal(DST+16,sent,16);
@@ -202,6 +259,11 @@ int nx_queue_peer_test(void){
         int empty=eq->count==0;
         pthread_mutex_unlock(&eq->lock);
         pass &= check("EVENT_NO_DUPLICATE",empty);
+#endif
+#ifdef NX_QUEUE_CONTENTION_DIAGNOSTIC
+        int stale_ok=contested&&preserved&&sq_rd32(EXIT)==0x1234;
+        pass &= check("CONFLICT_STALE_REJECT",stale_ok);
+        if(stale_ok)++rejected;
 #endif
         pass &= check("PEER_ATOMIC_LINES",equal(LF,lf,128)&&equal(Q,q,128));
         pass &= check("PEER_DMA_DATA",equal(LB,in,64)&&equal(QB,out,64)&&
@@ -228,6 +290,11 @@ int nx_queue_peer_test(void){
          sq_rd32(Q+0x18)==0xffffffffu&&!g_sys_event_queues[event_eq-1].active))return 0;
     printf("EVENT_ROUNDS=%u/8 BLOCKING_POPS=%ld LOST_WAKEUPS=%ld\n",rounds,
         g_sq_stats.q_pop_slept,g_sq_stats.lost_wakeups);
+#endif
+#ifdef NX_QUEUE_CONTENTION_DIAGNOSTIC
+    printf("CONFLICT_ROUNDS=%u/8 STALE_REJECTS=%u/8 FRESH_PUBLICATIONS=%u\n",
+        rounds,rejected,rounds*2);
+    if(rejected!=8)return 0;
 #endif
     unsigned errors=nx_scheduler_log_failures();
     printf("PEER_ROUNDS=%u/8 PAYLOADS=%u ATOMIC_PUBLICATIONS=%u LOG_ERRORS=%u\n",

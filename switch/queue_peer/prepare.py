@@ -36,6 +36,16 @@ def publish(ea,mask):
 # Four EAs and two masks are loaded by the normal LV2 image deployment.
 emit(il(9,0),il(4,0),lq(10,0x200),lq(11,0x210),lq(12,0x220),
      lq(13,0x230),lq(20,0x240),lq(21,0x250))
+if "--contention" in sys.argv[2:]:
+    # Reserve the LF line with three entries, let the real HLE push the
+    # fourth entry, then attempt a stale store. Actual status must be 1.
+    transfer(10,0x400,128,0xd0)
+    emit(rd(27,24),ri(0x7c,4,24,15))
+    fail_if(15,False)
+    emit(lq(16,0x400),(0x241<<21)|(20<<14)|(16<<7)|16,stq(16,0x400))
+    transfer(10,0x400,128,0xb4)
+    emit(rd(27,25),ri(0x7c,1,25,15))
+    fail_if(15,False)
 transfer(12,0x300,64,0x40)
 wait_tag()
 for addr in range(0x300,0x340,16):
@@ -60,6 +70,16 @@ raw.write_bytes(code)
 subprocess.check_call([sys.executable,str(root/"tools/spu_lifter.py"),str(raw),
                        "--base","0x1000","--output",str(out)])
 source=(out/"spu_recomp.c").read_text()
+if "--contention" in sys.argv[2:]:
+    # Instrument exactly the two unique atomic status reads. Do not change
+    # the status, LS, reservations, or any guest instruction semantics.
+    import re
+    for reg,phase in ((24,1),(25,3)):
+        pattern=rf"(ctx->gpr\[{reg}\] = spu_rdch_latch\(ctx, (?:MFC_RdAtomicStat|27)\);)"
+        source,n=re.subn(pattern,rf"\1 nx_queue_conflict_gate({phase});",source)
+        assert n==1,(reg,n)
+    source="extern void nx_queue_conflict_gate(unsigned);\n"+source
+    (out/"spu_recomp.c").write_text(source)
 for token in ("spu_func_00001000","spu_ls_read128","spu_ls_write128","spu_wrch","spu_rdch","spu_xor","spu_ai","spu_recomp_register"):
     assert token in source,token
 (out/"queue_peer_fixture.h").write_text("static const unsigned char queue_peer_code[]={"+",".join(map(str,code))+"};\n")
