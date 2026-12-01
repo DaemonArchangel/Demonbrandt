@@ -230,8 +230,13 @@ once("#if PAD_BACKEND_XINPUT\n    pad_poll_xinput();\n    pad_poll_hid();", "#if
 # Advertise neither native motion nor native actuator until implemented.
 assert s.count("| CELL_PAD_CAPABILITY_SENSOR_MODE")==3
 assert s.count("| CELL_PAD_CAPABILITY_ACTUATOR")==3
-s=s.replace("| CELL_PAD_CAPABILITY_SENSOR_MODE","\n#ifndef __SWITCH__\n                                       | CELL_PAD_CAPABILITY_SENSOR_MODE\n#endif\n")
-s=s.replace("| CELL_PAD_CAPABILITY_ACTUATOR","\n#ifndef __SWITCH__\n                                       | CELL_PAD_CAPABILITY_ACTUATOR\n#endif\n")
+# Wrap whole capability lines, leaving the expression terminator outside
+# the conditional branch. Preserve the original indentation on desktop.
+import re
+s,n=re.subn(r"(?m)^([ \t]+)(\| CELL_PAD_CAPABILITY_(?:SENSOR_MODE|ACTUATOR))([;)]*)(\n)",r"#ifndef __SWITCH__\n\1\2\n#endif\n\1\3\4",s)
+assert n==6,n
+# Remove only the whitespace-only lines produced by this substitution.
+s=re.sub(r"(?m)^([ \t]+)$","",s)
 once("    param = GUEST_PTR(param, CellPadActParam*);\n    if (port_no < PAD_MAX_HOST_PORTS)",'''#ifdef __SWITCH__
     // No native vibration path yet. Do not launch a dummy rumble worker.
     return CELL_PAD_ERROR_INVALID_PARAMETER;
