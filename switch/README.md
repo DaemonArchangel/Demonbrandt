@@ -96,3 +96,6 @@ M0.2 initial CI run 46366418601 failed on wrong Expat package name, before compi
 
 ## Hardware test M0.3 (next)
 M0.2 corrected CI/hardware PASS (16 checks, Vulkan 1.4.354, all 7 hard requirements). After Actions > Demonbrandt Switch M0.3 Vulkan HAL headless succeeds run des_nx_hal.nro from demonbrandt-nx-m03-hal, title takeover stock clocks, return sdmc:/switch/demonbrandt-hal.log. Require HAL_BUFFER_READBACK and HAL_RENDER_PIXELS PASS, 65536 bytes/1024 pixels, zero mismatches, M03_HAL_RESULT=PASS. No shader/WSI/RSX/game. See switch/hal/README.md for provenance and limits.
+
+## Hardware test M0.4 (next)
+M0.3 CI/hardware PASS, all 17 HAL gates, 65536 bytes and 1024 pixels exact. After Actions > Demonbrandt Switch M0.4 Vulkan HAL shaders succeeds run des_nx_draw.nro from demonbrandt-nx-m04-draw via title takeover stock clocks. Return sdmc:/switch/demonbrandt-draw.log. Require old regressions, DRAW_SAMPLED_PIXELS, DRAW_SWIZZLED_PIXELS, DRAW_ORIENTATION, M04_DRAW_RESULT=PASS. Actual pinned synthetic shaders and guest-style descriptor layout, no RSX compilation, WSI or game.
