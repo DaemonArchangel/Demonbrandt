@@ -102,3 +102,6 @@ M0.3 CI/hardware PASS, all 17 HAL gates, 65536 bytes and 1024 pixels exact. Afte
 
 ## Hardware test M0.5 (next)
 M0.4 CI/hardware PASS (35 checks, ten fences, 512 shader pixels and orientation). After Actions > Demonbrandt Switch M0.5 combined guest VM and HAL succeeds, run des_nx_joint.nro from demonbrandt-nx-m05-joint via title takeover stock clocks. Return sdmc:/switch/demonbrandt-joint.log. Require 692 MiB guest backing, prior draw checks, 128 MiB GPU roundtrip (8 x 16 MiB), guest data/sentinels before/after teardown and M05_JOINT_RESULT=PASS. See switch/joint/README.md for scope and provenance.
+
+## M2c1 — runtime compile frontier (next)
+M0.5 CI/hardware PASS: 55 logged checks, 26 fences, 692 MiB guest, 128 MiB roundtrip exact. New workflow Demonbrandt Switch M2c1 runtime compile frontier compiles 26 real pinned boot/CPU/SPU/SPURS TUs. Report artifact demonbrandt-nx-m2c1-runtime-report; no NRO or hardware test this round. Initial compile failures expected; inspect full report and fix actual platform blockers. See switch/runtime/README.md. Prior NROs unchanged.
