@@ -7,6 +7,9 @@ u32 __nx_applet_type=AppletType_Application;
 size_t __nx_heap_size=0;
 extern int nx_synthetic_boot_main(int argc,char** argv);
 extern int nx_synthetic_cleanup(void);
+#ifdef NX_SPURS_QUEUES_DIAGNOSTIC
+extern int nx_spurs_queues_test(void);
+#endif
 #ifdef NX_CHECKED_HLE_DIAGNOSTIC
 extern int nx_checked_hle_test(void);
 #endif
@@ -37,6 +40,9 @@ int main(void)
     unsetenv("PPU_GUARD_EA");unsetenv("PPU_POKE");unsetenv("PPU_POKE8");unsetenv("PPU_KEEP_EA");
     unsetenv("EXIT_AFTER_MS");unsetenv("PS3_PATCHES");
     char* av[]={(char*)"demonbrandt-boot",(char*)path,NULL};
+#ifdef NX_SPURS_QUEUES_DIAGNOSTIC
+    if(setenv("LIBSRE_OWN","all",1)!=0){puts("QUEUE_ENV=FAIL");remove(path);return 1;}
+#endif
     int rc=nx_synthetic_boot_main(2,av);
 #ifdef NX_SCHEDULER_DIAGNOSTIC
     int scheduler_ok=rc==0&&nx_scheduler_test();
@@ -48,10 +54,17 @@ int main(void)
     printf("CHECKED_HLE=%s\n",hle_ok?"PASS":"FAIL");
     if(!hle_ok)rc=1;
 #endif
+#ifdef NX_SPURS_QUEUES_DIAGNOSTIC
+    int queue_ok=rc==0&&nx_spurs_queues_test();
+    printf("SPURS_QUEUES=%s\n",queue_ok?"PASS":"FAIL");
+    if(!queue_ok)rc=1;
+#endif
     int clean=nx_synthetic_cleanup();
     int removed=remove(path)==0;
     printf("VM_SHUTDOWN=%s FIXTURE_REMOVE=%s boot_rc=%d\n",clean?"PASS":"FAIL",removed?"PASS":"FAIL",rc);
-#if defined(NX_CHECKED_HLE_DIAGNOSTIC)
+#if defined(NX_SPURS_QUEUES_DIAGNOSTIC)
+    printf("M2C7_QUEUES_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
+#elif defined(NX_CHECKED_HLE_DIAGNOSTIC)
     printf("M2C5B_HLE_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
 #elif defined(NX_SCHEDULER_DIAGNOSTIC)
     printf("M2C4B_DMA_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
