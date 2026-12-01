@@ -71,7 +71,8 @@ direct=[("nx_vm",repo/"switch/vm/nx_vm.cpp"),("nx_dma_range",repo/"switch/spu/dm
         ("nx_log",repo/"switch/link/nx_log.c"),
         ("nx_newlib",repo/"switch/link/nx_newlib.c"),
         ("nx_audio",repo/"switch/link/nx_audio.c"),("nx_fiber",repo/"switch/link/nx_fiber.c"),
-        ("nx_fiber_swap",repo/"switch/link/nx_fiber_swap.S")]
+        ("nx_fiber_swap",repo/"switch/link/nx_fiber_swap.S"),
+        ("nx_pad",repo/"switch/link/nx_pad.c")]
 items=[(x.relative_to(root).as_posix().replace("/","__"),x,False) for x in sorted(paths)]
 items += [(n,x,True) for n,x in direct]
 def build(item):

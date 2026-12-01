@@ -151,3 +151,92 @@ once("    s_fibers[s_current_fiber].state = CELL_FIBER_STATE_TERMINATED;\n    s_
 once("#else\n    setcontext(&s_scheduler_context);\n#endif\n\n    return CELL_OK; /* unreachable */","#elif defined(__SWITCH__)\n    nx_fiber_swap(&s_fibers[exiting].context,&s_scheduler_context);\n    abort();\n#else\n    setcontext(&s_scheduler_context);\n#endif\n\n    return CELL_OK; /* unreachable */")
 p.write_text(s)
 print("Native audout and cooperative fiber overlays applied.")
+
+
+# Native Npad input. Keep upstream guest-side data, remapping, device IDs,
+# stick processing and scripted input. No invented SDL functions or devices.
+edit("libs/input/pad_controller.h","RUMBLE_SDL = 2, RUMBLE_HID","RUMBLE_SDL = 2, RUMBLE_NX = 3, RUMBLE_HID")
+edit("libs/input/pad_controller.h",'        return PAD_DEV(sdl ? RUMBLE_SDL : RUMBLE_XINPUT, last - \'1\');', '''#ifdef __SWITCH__
+        return PAD_DEV(RUMBLE_NX,last-'1');
+#else
+        return PAD_DEV(sdl ? RUMBLE_SDL : RUMBLE_XINPUT, last - '1');
+#endif''')
+edit("libs/input/pad_controller.h","if ((dev & 0xFF) == RUMBLE_XINPUT || (dev & 0xFF) == RUMBLE_SDL)","if ((dev & 0xFF) == RUMBLE_XINPUT || (dev & 0xFF) == RUMBLE_SDL || (dev & 0xFF) == RUMBLE_NX)")
+p=root/"libs/input/cellPad.c"
+s=p.read_text()
+once("#if defined(_WIN32) && !defined(PS3RECOMP_PAD_SDL3)",'''#if defined(__SWITCH__)
+  #define PAD_BACKEND_XINPUT 0
+  #define PAD_BACKEND_SDL3 0
+  #include "nx_pad.h"
+#elif defined(_WIN32) && !defined(PS3RECOMP_PAD_SDL3)''')
+# Keep the shared stick processing, but not the desktop keyboard/mouse block.
+once("#if PAD_BACKEND_HOST\n/* One stick,", "#if PAD_BACKEND_HOST || defined(__SWITCH__)\n/* One stick,")
+once("#else\nint cellPad_host_key_down(int vk) { (void)vk; return 0; }", "#else\n#ifdef __SWITCH__\nstatic volatile int s_kb_fresh;\n#endif\nint cellPad_host_key_down(int vk) { (void)vk; return 0; }")
+once("#endif /* PAD_BACKEND_SDL3 */\n\n/* ---------------------------------------------------------------------------\n * Poll dispatcher",'''#endif /* PAD_BACKEND_SDL3 */
+
+#ifdef __SWITCH__
+static int pad_nx_read(int index,PadHostState* hs,nx_pad_sample* raw)
+{
+    memset(hs,0,sizeof *hs);
+    hs->analog_lx=hs->analog_ly=hs->analog_rx=hs->analog_ry=128;
+    if(!nx_pad_read((unsigned)index,raw))return 0;
+    hs->connected=1;hs->buttons=raw->buttons;
+    hs->trigger_l2=(hs->buttons&CELL_PAD_CTRL_L2)?255:0;
+    hs->trigger_r2=(hs->buttons&CELL_PAD_CTRL_R2)?255:0;
+    pad_host_stick_to_u8(0,raw->lx,raw->ly,&hs->analog_lx,&hs->analog_ly);
+    pad_host_stick_to_u8(1,raw->rx,raw->ry,&hs->analog_rx,&hs->analog_ry);
+    pad_press_from_buttons(hs);
+    return 1;
+}
+static void pad_poll_nx(void)
+{
+    for(int i=0;i<PAD_MAX_HOST_PORTS;++i){
+        nx_pad_sample raw;
+        s_poll_dev[i]=pad_nx_read(i,&s_host_state[i],&raw)?PAD_DEV(RUMBLE_NX,i):RUMBLE_NONE;
+    }
+}
+// libnx manages the HID service lifetime; actual configuration is lazy.
+static void pad_init_backend(void){}
+static void pad_shutdown_backend(void){}
+#endif
+
+/* ---------------------------------------------------------------------------
+ * Poll dispatcher''')
+once("    out[0] = '\\0';\n#if PAD_BACKEND_XINPUT",'''    out[0] = '\\0';
+#if defined(__SWITCH__)
+    if((dev&0xFF)==RUMBLE_NX)snprintf(out,n,"Nintendo controller %d",pad_dev_index(dev)+1);
+#elif PAD_BACKEND_XINPUT''')
+once("    memset(v, 0, sizeof v);\n#if PAD_BACKEND_XINPUT",'''    memset(v, 0, sizeof v);
+#if defined(__SWITCH__)
+    for(int i=0;i<PAD_MAX_HOST_PORTS;++i){
+        nx_pad_sample raw;
+        if(!nx_pad_read((unsigned)i,&raw))continue;
+        dev[i]=PAD_DEV(RUMBLE_NX,i);
+        v[i][0]=raw.lx/32767.0f;v[i][1]=raw.ly/32767.0f;
+        v[i][2]=raw.rx/32767.0f;v[i][3]=raw.ry/32767.0f;
+    }
+#elif PAD_BACKEND_XINPUT''')
+once("    PadHostState hs;\n#if PAD_BACKEND_XINPUT",'''    PadHostState hs;
+#if defined(__SWITCH__)
+    if(!cellPad_host_pads_on())return 0;
+    for(int i=0;i<PAD_MAX_HOST_PORTS&&n<max;++i){
+        nx_pad_sample raw;
+        if(pad_nx_read(i,&hs,&raw))pad_host_pad_out(&out[n++],PAD_DEV(RUMBLE_NX,i),&hs);
+    }
+#elif PAD_BACKEND_XINPUT''')
+once("#if PAD_BACKEND_HOST\n    (void)path;\n    pad_host_stick_stage", "#if PAD_BACKEND_HOST || defined(__SWITCH__)\n    (void)path;\n    pad_host_stick_stage")
+once("    if (dev == RUMBLE_NONE) return PAD_GLYPH_NONE;\n    if (dev & RUMBLE_HID)", "    if (dev == RUMBLE_NONE) return PAD_GLYPH_NONE;\n#ifdef __SWITCH__\n    if((dev&0xFF)==RUMBLE_NX)return PAD_GLYPH_NINTENDO;\n#endif\n    if (dev & RUMBLE_HID)")
+once("#if PAD_BACKEND_XINPUT\n    pad_poll_xinput();\n    pad_poll_hid();", "#if defined(__SWITCH__)\n    pad_poll_nx();\n#elif PAD_BACKEND_XINPUT\n    pad_poll_xinput();\n    pad_poll_hid();")
+# Advertise neither native motion nor native actuator until implemented.
+assert s.count("| CELL_PAD_CAPABILITY_SENSOR_MODE")==3
+assert s.count("| CELL_PAD_CAPABILITY_ACTUATOR")==3
+s=s.replace("| CELL_PAD_CAPABILITY_SENSOR_MODE","\n#ifndef __SWITCH__\n                                       | CELL_PAD_CAPABILITY_SENSOR_MODE\n#endif\n")
+s=s.replace("| CELL_PAD_CAPABILITY_ACTUATOR","\n#ifndef __SWITCH__\n                                       | CELL_PAD_CAPABILITY_ACTUATOR\n#endif\n")
+once("    param = GUEST_PTR(param, CellPadActParam*);\n    if (port_no < PAD_MAX_HOST_PORTS)",'''#ifdef __SWITCH__
+    // No native vibration path yet. Do not launch a dummy rumble worker.
+    return CELL_PAD_ERROR_INVALID_PARAMETER;
+#endif
+    param = GUEST_PTR(param, CellPadActParam*);
+    if (port_no < PAD_MAX_HOST_PORTS)''')
+p.write_text(s)
+print("Native Npad reader overlay applied; motion and vibration not advertised.")
