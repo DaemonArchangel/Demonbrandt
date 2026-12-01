@@ -38,9 +38,9 @@ for folder in [*(root/"libs"/x for x in dirs),root/"runtime/diag"]:
 for suffix in ("*.c","*.cpp"):
     paths.update(x for x in (root/"runtime").rglob(suffix)
                  if not any(y in x.relative_to(root/"runtime").parts for y in ("tests","ppu","host")))
-paths.update(root/"third_party/at3_standalone".glob("*.cpp"))
-paths.update(root/"third_party/monocypher".glob("*.c"))
-paths.update(root/"third_party/mbedtls/library".glob("*.c"))
+paths.update((root/"third_party/at3_standalone").glob("*.cpp"))
+paths.update((root/"third_party/monocypher").glob("*.c"))
+paths.update((root/"third_party/mbedtls/library").glob("*.c"))
 paths.update(root/x for x in ("libs/video/rsx_shader_msl.cpp","libs/codec/sail_movie.cpp"))
 paths={x for x in paths if "tests" not in x.relative_to(root).parts and
        x.name not in ("sceNpCommerce.c","edat_decrypt.c","rsx_vulkan_backend.c") and

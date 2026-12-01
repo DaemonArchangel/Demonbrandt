@@ -116,3 +116,5 @@ Fourth run 46701833769: 25/26 + native bridge PASS, both actual PPU loader and b
 
 ## M2c2 — next
 Fifth CI 46702556909: all 26 TUs plus native bridge PASS, no regressions. M2c2 expands to actual upstream headless runtime/HLE library, full generated HLE NIDs, original synthetic PPC lift, real VM/DMA adapters, strict executable link against libnx. Any compile/archive/link failure remains red; report artifact only, no NRO. Optional renderer/media/UPnP/decrypt off; no title-specific glue or retail code. Audit unsupported compatibility APIs and Clang musttail before execution. Actions > Demonbrandt Switch M2c2 runtime link frontier, artifact demonbrandt-nx-m2c2-link-report. No hardware test.
+
+M2c2 initial run 46703487968 failed before expanded compilation: Python pathlib precedence error (str has no attribute glob) in source discovery, line 41. Original 26/26 and native bridge passed again. Correct all three third-party glob expressions (AT3, Monocypher, mbedTLS) by parenthesizing the constructed Path. No changes to runtime code or strict link criteria; expanded build/link not yet reached.
