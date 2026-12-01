@@ -7,6 +7,9 @@ u32 __nx_applet_type=AppletType_Application;
 size_t __nx_heap_size=0;
 extern int nx_synthetic_boot_main(int argc,char** argv);
 extern int nx_synthetic_cleanup(void);
+#ifdef NX_SCHEDULER_DIAGNOSTIC
+extern int nx_scheduler_test(void);
+#endif
 int main(void)
 {
     const char* path="sdmc:/switch/demonbrandt-m2c3.elf";
@@ -32,10 +35,19 @@ int main(void)
     unsetenv("EXIT_AFTER_MS");unsetenv("PS3_PATCHES");
     char* av[]={(char*)"demonbrandt-boot",(char*)path,NULL};
     int rc=nx_synthetic_boot_main(2,av);
+#ifdef NX_SCHEDULER_DIAGNOSTIC
+    int scheduler_ok=rc==0&&nx_scheduler_test();
+    printf("SPU_SCHEDULER=%s\n",scheduler_ok?"PASS":"FAIL");
+    if(!scheduler_ok)rc=1;
+#endif
     int clean=nx_synthetic_cleanup();
     int removed=remove(path)==0;
     printf("VM_SHUTDOWN=%s FIXTURE_REMOVE=%s boot_rc=%d\n",clean?"PASS":"FAIL",removed?"PASS":"FAIL",rc);
+#ifdef NX_SCHEDULER_DIAGNOSTIC
+    printf("M2C4_SCHEDULER_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
+#else
     printf("M2C3_BOOT_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
+#endif
     fflush(stdout);fflush(stderr);
     return rc==0&&clean&&removed?0:1;
 }
