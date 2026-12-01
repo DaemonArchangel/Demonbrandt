@@ -105,3 +105,5 @@ M0.4 CI/hardware PASS (35 checks, ten fences, 512 shader pixels and orientation)
 
 ## M2c1 — runtime compile frontier (next)
 M0.5 CI/hardware PASS: 55 logged checks, 26 fences, 692 MiB guest, 128 MiB roundtrip exact. New workflow Demonbrandt Switch M2c1 runtime compile frontier compiles 26 real pinned boot/CPU/SPU/SPURS TUs. Report artifact demonbrandt-nx-m2c1-runtime-report; no NRO or hardware test this round. Initial compile failures expected; inspect full report and fix actual platform blockers. See switch/runtime/README.md. Prior NROs unchanged.
+
+M2c1 first report 46698601370: 17/26 TUs compiled, 9 blocked by desktop headers. Next overlay guards Linux syscall header, provides static image-base diagnostics without symbol/path resolution, and replaces platform file mmap with bounded 64 MiB owned snapshot. No runtime linking or hardware test; check next M2c1 report.
