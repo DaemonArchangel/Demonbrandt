@@ -70,7 +70,9 @@ int main(void)
     int clean=nx_synthetic_cleanup();
     int removed=remove(path)==0;
     printf("VM_SHUTDOWN=%s FIXTURE_REMOVE=%s boot_rc=%d\n",clean?"PASS":"FAIL",removed?"PASS":"FAIL",rc);
-#if defined(NX_QUEUE_PEER_DIAGNOSTIC)
+#if defined(NX_QUEUE_EVENTS_DIAGNOSTIC)
+    printf("M2C9_QUEUE_EVENTS_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
+#elif defined(NX_QUEUE_PEER_DIAGNOSTIC)
     printf("M2C8_QUEUE_PEER_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
 #elif defined(NX_SPURS_QUEUES_DIAGNOSTIC)
     printf("M2C7_QUEUES_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");

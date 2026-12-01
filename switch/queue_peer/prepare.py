@@ -44,6 +44,10 @@ transfer(13,0x300,64,0x20)
 wait_tag()
 publish(10,20)
 publish(11,21)
+if "--events" in sys.argv[2:]:
+    # Event request word includes the bound port, supplied by the fixture.
+    emit(lq(22,0x260),il(14,0x5a5a),wr(28,14),wr(30,22),rd(29,15))
+    fail_if(15,True)
 emit(il(14,0x1234),wr(28,14),0x102)
 failure=len(w)
 emit(il(14,0x7bad),wr(28,14),0x102)
