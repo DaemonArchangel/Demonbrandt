@@ -26,7 +26,7 @@ common=["-march=armv8-a+crc+crypto","-mtune=cortex-a57","-mtp=soft","-fPIE",
         "-fno-strict-aliasing","-ffp-contract=off"]
 dirs=("system","filesystem","input","audio","video","network","spurs","sync","codec","font","misc","hardware")
 inc=[root,root/"include",root/"runtime/ppu",root/"runtime/spu",root/"third_party/mbedtls/include",
-     repo/"switch/vm",repo/"switch/spu",repo/"switch/runtime",out/"generated",
+     repo/"switch/vm",repo/"switch/spu",repo/"switch/runtime",repo/"switch/link",out/"generated",
      d/"libnx/include",d/"portlibs/switch/include"]
 inc += [root/"libs"/x for x in dirs]
 common += ["-I"+str(x) for x in inc]
@@ -69,7 +69,9 @@ for name,cmd in [
 direct=[("nx_vm",repo/"switch/vm/nx_vm.cpp"),("nx_dma_range",repo/"switch/spu/dma_range.cpp"),
         ("generated_ppu",gen/"ppu_recomp.cpp"),("generated_hle",gen/"hle_nid_table.cpp"),
         ("nx_log",repo/"switch/link/nx_log.c"),
-        ("nx_newlib",repo/"switch/link/nx_newlib.c")]
+        ("nx_newlib",repo/"switch/link/nx_newlib.c"),
+        ("nx_audio",repo/"switch/link/nx_audio.c"),("nx_fiber",repo/"switch/link/nx_fiber.c"),
+        ("nx_fiber_swap",repo/"switch/link/nx_fiber_swap.S")]
 items=[(x.relative_to(root).as_posix().replace("/","__"),x,False) for x in sorted(paths)]
 items += [(n,x,True) for n,x in direct]
 def build(item):
@@ -77,7 +79,8 @@ def build(item):
     obj=out/(name+".o");log=out/(name+".log")
     cpp=src.suffix==".cpp"
     cmd=[cxx if cpp else cc,*common,"-std=gnu++23" if cpp else "-std=gnu11"]
-    if not cpp:cmd+=["-Werror=implicit-function-declaration"]
+    if src.suffix==".S":cmd=[cc,*common]
+    elif not cpp:cmd+=["-Werror=implicit-function-declaration"]
     rc,body=command([*cmd,"-c",src,"-o",obj],log)
     passed=rc==0 and obj.is_file()
     first=next((x.strip() for x in body.splitlines() if re.search(r"(fatal error|error):",x)),"")
