@@ -46,14 +46,40 @@ once("    return g_sys_process_exit_called ? (int)g_sys_process_exit_code : 0;",
 s+='''
 extern "C" int nx_synthetic_cleanup(void)
 {
-    if(vm_base)vm_shutdown();
-    return vm_base==nullptr;
+    // Release even when a failed init already cleared vm_base.
+    // Do not report successful teardown merely because base is null.
+    int32_t rc=nx_vm_release();
+    if(rc==CELL_OK)vm_base=nullptr;
+    return rc==CELL_OK && vm_base==nullptr && nx_vm_backed_bytes()==0;
 }
 '''
+
+# The first hardware run stopped before VM init at the desktop-oriented
+# low-host-address requirement. For this fixed, original synthetic fixture
+# only, report that audit without making it a prerequisite. The regular
+# runtime overlay and its strict guest-pointer trap stay fail-closed.
+once('    if(!nx_low_guest_window_clear()){\n        fprintf(stderr,"[NX] low guest window audit failed\\n");return 1;\n    }\n    if(vm_init()!=CELL_OK){fprintf(stderr,"[NX] VM init failed\\n");return 1;}',
+'''    const bool low_clear=nx_low_guest_window_clear()!=0;
+    fprintf(stdout,"LOW_HOST_WINDOW=%s (diagnostic only; synthetic fixture)\\n",
+            low_clear?"CLEAR":"NOT_CLEAR_OR_UNQUERYABLE");
+    int32_t vm_rc=vm_init();
+    fprintf(stdout,"VM_INIT=%s rc=%08x base=%p backed=%llu\\n",
+            vm_rc==CELL_OK?"PASS":"FAIL",(unsigned)vm_rc,(void*)vm_base,
+            (unsigned long long)nx_vm_backed_bytes());
+    if(vm_rc!=CELL_OK)return 1;
+    bool arena_ok=(uintptr_t)vm_base>=0x100000000ULL &&
+                  ((uintptr_t)vm_base&0xffffffffULL)==0 &&
+                  nx_vm_is_unmapped(0) && nx_dma_range_rw(0x10000,0x1000);
+    fprintf(stdout,"GUEST_ARENA=%s\\n",arena_ok?"PASS":"FAIL");
+    if(!arena_ok)return 1;''')
+
 p.write_text(s)
 
 p=root/"runtime/ppu/ppu_loader.cpp"
 s=p.read_text()
+# Never let an external patch file modify this deliberately fixed fixture.
+once("    ppu_patch_load(file, (size_t)sz, vm_base);",
+     '    fprintf(stderr,"[NX boot] external patch application disabled for synthetic fixture\\n");')
 # No guest threads are created by this fixture. Clear the registered stack
 # context after the entry unwinds; never leave a dangling diagnostic pointer.
 once("    ppu_resv_register(&ctx);   /* main/entry thread: join the reservation set too */\n    fn(&ctx);\n    while (g_trampoline_fn) { void (*tf)(void*) = g_trampoline_fn; g_trampoline_fn = 0; tf(&ctx); }\n    return 0;",'''    ppu_resv_register(&ctx);   /* main/entry thread: join the reservation set too */

@@ -28,6 +28,8 @@ int main(void)
     setenv("PS3_BOOT_PATH","/dev_bdvd/PS3_GAME/USRDIR/EBOOT.BIN",1);
     setenv("PS3_NET_ONLINE","0",1);
     unsetenv("PSNR_SERVER");unsetenv("PS3_ARGV");
+    unsetenv("PPU_GUARD_EA");unsetenv("PPU_POKE");unsetenv("PPU_POKE8");unsetenv("PPU_KEEP_EA");
+    unsetenv("EXIT_AFTER_MS");unsetenv("PS3_PATCHES");
     char* av[]={(char*)"demonbrandt-boot",(char*)path,NULL};
     int rc=nx_synthetic_boot_main(2,av);
     int clean=nx_synthetic_cleanup();
