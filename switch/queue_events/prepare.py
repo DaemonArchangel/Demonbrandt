@@ -38,3 +38,20 @@ s=once(s,"    if (rc != 0x8001000Bu) return rc;                  /* woken, or th
     if (rc != 0x8001000Bu) return rc;                  /* woken, or the queue is gone */""".replace('eq=%u\n','eq=%u\\n'))
 p.write_text(s)
 print("M2c9 timed receive observation, worker gate and fail-on-timeout overlay applied.")
+
+# M2c9b: both the receiver and the producer use the SAME scheduler logger.
+# The earlier overlay covered worker/channel/LV2 sources but not sys_event.c.
+import re
+for rel,anchor in (
+    ("runtime/syscalls/sys_event.c",'#include "../ps3_log.h"'),
+    ("libs/spurs/spurs_queue.c","#include <stdio.h>"),
+):
+    p=root/rel
+    s=p.read_text()
+    s=once(s,anchor,anchor+'\nextern int nx_scheduler_log(const char*,...) __attribute__((format(printf,1,2)));\nextern int nx_scheduler_flush(void);')
+    s,n=re.subn(r'fprintf\s*\(\s*stderr\s*,\s*','nx_scheduler_log(',s)
+    assert n>0,rel
+    s=re.sub(r'fflush\s*\(\s*stderr\s*\)','nx_scheduler_flush()',s)
+    assert not re.search(r'fprintf\s*\(\s*stderr\s*,|fflush\s*\(\s*stderr\s*\)',s)
+    p.write_text(s)
+    print("M2c9b serialized event stderr",rel,n)

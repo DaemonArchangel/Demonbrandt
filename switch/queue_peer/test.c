@@ -10,6 +10,8 @@
 #ifdef NX_QUEUE_EVENTS_DIAGNOSTIC
 #include "runtime/syscalls/sys_event.h"
 #include <time.h>
+extern int nx_scheduler_log(const char*,...) __attribute__((format(printf,1,2)));
+extern int nx_scheduler_flush(void);
 #endif
 enum { BASE=0x00302000, LF=BASE, Q=BASE+0x80, LB=BASE+0x100,
        QB=BASE+0x200, SRC=BASE+0x300, DST=BASE+0x340, OWNER=BASE+0x400,
@@ -76,7 +78,7 @@ void nx_event_peer_gate(void){
         }
         nanosleep(&delay,NULL);
     }
-    fprintf(stderr,"EVENT_GATE_TIMEOUT eq=%u\n",event_eq);fflush(stderr);abort();
+    nx_scheduler_log("EVENT_GATE_TIMEOUT eq=%u\n",event_eq);nx_scheduler_flush();abort();
 }
 // Observe the actual successful LV2 return registers, not a synthetic event.
 void nx_event_received(uint32_t eq,const ppu_context* c){
@@ -87,6 +89,36 @@ void nx_event_received(uint32_t eq,const ppu_context* c){
     printf("EVENT_RECEIVED eq=%u source=%016llx tid=%llx port=%llx data=%llx %s\n",
         eq,(unsigned long long)c->gpr[4],(unsigned long long)c->gpr[5],
         (unsigned long long)c->gpr[6],(unsigned long long)c->gpr[7],event_valid?"PASS":"FAIL");
+}
+// Read the completed stderr snapshot after all workers join and VM cleanup.
+// The raw file is authoritative; a zero logger error counter alone is not.
+int nx_event_log_integrity(void){
+    int flush_ok=nx_scheduler_flush()==0;
+    FILE* f=fopen("sdmc:/switch/demonbrandt-boot-stderr.log","rb");
+    if(!f){puts("EVENT_STDERR_INTEGRITY=FAIL open");return 0;}
+    unsigned bytes=0,bad=0,receives=0,stops=0,joins=0,overlong=0;
+    char line[1024];size_t used=0;
+    int ch;
+    while((ch=fgetc(f))!=EOF){
+        ++bytes;
+        if(ch!=9&&ch!=10&&ch!=13&&(ch<32||ch>126))++bad;
+        if(ch==10){
+            line[used]=0;
+            if(!strncmp(line,"[evt] q=",8)&&strstr(line," receive RETURNED ")&&strstr(line,"(qcount now 0)"))++receives;
+            if(!strncmp(line,"[SPU] tid=",10)&&strstr(line," stopped (")&&strstr(line,"-> status=4660"))++stops;
+            if(!strncmp(line,"[NX SPU] joined tid=",20))++joins;
+            used=0;
+        }else if(used<sizeof line-1)line[used++]=(char)ch;
+        else ++overlong;
+    }
+    int read_ok=!ferror(f);
+    int close_ok=fclose(f)==0;
+    unsigned errors=nx_scheduler_log_failures();
+    int ok=flush_ok&&read_ok&&close_ok&&bytes&&!bad&&!used&&!overlong&&
+        receives==8&&stops==8&&joins==8&&errors==0;
+    printf("EVENT_STDERR bytes=%u bad=%u receives=%u stops=%u joins=%u overlong=%u logger_errors=%u\n",
+        bytes,bad,receives,stops,joins,overlong,errors);
+    return check("EVENT_STDERR_INTEGRITY",ok);
 }
 #endif
 int nx_queue_peer_test(void){

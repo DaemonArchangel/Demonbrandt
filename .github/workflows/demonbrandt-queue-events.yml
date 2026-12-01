@@ -1,4 +1,4 @@
-name: Demonbrandt Switch M2c9 blocking SPURS queue events
+name: Demonbrandt Switch M2c9b event log integrity
 on:
   push:
     paths:
@@ -50,20 +50,20 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p out/boot-nro
-          "$DEVKITPRO/tools/bin/elf2nro" out/link-frontier/runtime.elf out/boot-nro/des_nx_queue_events.nro
-          test -s out/boot-nro/des_nx_queue_events.nro
-          sha256sum out/boot-nro/des_nx_queue_events.nro > out/boot-nro/SHA256SUMS
+          "$DEVKITPRO/tools/bin/elf2nro" out/link-frontier/runtime.elf out/boot-nro/des_nx_queue_events_clean.nro
+          test -s out/boot-nro/des_nx_queue_events_clean.nro
+          sha256sum out/boot-nro/des_nx_queue_events_clean.nro > out/boot-nro/SHA256SUMS
           cp switch/queue_events/README.md out/boot-nro/
       - name: Publish hardware diagnostic
         uses: actions/upload-artifact@v4
         with:
-          name: demonbrandt-nx-m2c9-queue-events
+          name: demonbrandt-nx-m2c9b-queue-events
           path: out/boot-nro/
       - name: Publish reports regardless of result
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: demonbrandt-nx-m2c9-queue-events-report
+          name: demonbrandt-nx-m2c9b-queue-events-report
           path: |
             out/runtime-frontier/*.log
             out/runtime-frontier/report.*
