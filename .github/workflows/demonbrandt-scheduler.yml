@@ -1,4 +1,4 @@
-name: Demonbrandt Switch M2c4 SPU scheduler
+name: Demonbrandt Switch M2c4b SPU scheduler DMA
 on:
   push:
     paths:
@@ -45,20 +45,20 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p out/boot-nro
-          "$DEVKITPRO/tools/bin/elf2nro" out/link-frontier/runtime.elf out/boot-nro/des_nx_scheduler.nro
-          test -s out/boot-nro/des_nx_scheduler.nro
-          sha256sum out/boot-nro/des_nx_scheduler.nro > out/boot-nro/SHA256SUMS
+          "$DEVKITPRO/tools/bin/elf2nro" out/link-frontier/runtime.elf out/boot-nro/des_nx_scheduler_dma.nro
+          test -s out/boot-nro/des_nx_scheduler_dma.nro
+          sha256sum out/boot-nro/des_nx_scheduler_dma.nro > out/boot-nro/SHA256SUMS
           cp switch/scheduler/README.md out/boot-nro/
       - name: Publish hardware diagnostic
         uses: actions/upload-artifact@v4
         with:
-          name: demonbrandt-nx-m2c4-scheduler
+          name: demonbrandt-nx-m2c4b-dma
           path: out/boot-nro/
       - name: Publish reports regardless of result
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: demonbrandt-nx-m2c4-scheduler-report
+          name: demonbrandt-nx-m2c4b-dma-report
           path: |
             out/runtime-frontier/*.log
             out/runtime-frontier/report.*

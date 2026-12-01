@@ -96,7 +96,7 @@ direct=[("nx_vm",repo/"switch/vm/nx_vm.cpp"),("nx_dma_range",repo/"switch/spu/dm
         ("nx_fiber_swap",repo/"switch/link/nx_fiber_swap.S"),
         ("nx_pad",repo/"switch/link/nx_pad.c")]
 if a.boot:direct.append(("nx_boot_entry",repo/"switch/boot/entry.c"))
-if a.scheduler:direct.extend([("nx_scheduler_test",repo/"switch/scheduler/test.c"),("generated_spu",root/"nx_generated/spu/spu_recomp.c")])
+if a.scheduler:direct.extend([("nx_scheduler_test",repo/"switch/scheduler/test.c"),("generated_spu",root/"nx_generated/spu/spu_recomp.c"),("nx_scheduler_log",repo/"switch/scheduler/log.c")])
 items=[(x.relative_to(root).as_posix().replace("/","__"),x,False) for x in sorted(paths)]
 items += [(n,x,True) for n,x in direct]
 def build(item):

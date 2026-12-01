@@ -44,7 +44,7 @@ int main(void)
     int removed=remove(path)==0;
     printf("VM_SHUTDOWN=%s FIXTURE_REMOVE=%s boot_rc=%d\n",clean?"PASS":"FAIL",removed?"PASS":"FAIL",rc);
 #ifdef NX_SCHEDULER_DIAGNOSTIC
-    printf("M2C4_SCHEDULER_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
+    printf("M2C4B_DMA_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
 #else
     printf("M2C3_BOOT_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
 #endif
