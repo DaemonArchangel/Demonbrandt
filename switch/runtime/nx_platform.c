@@ -33,3 +33,26 @@ int nx_low_guest_window_clear(void)
     }
     return 1;
 }
+
+int nx_query_region(uint64_t address,uint64_t* base,uint64_t* size,uint32_t* perm,int* mapped)
+{
+    MemoryInfo m={0};u32 page=0;
+    if(R_FAILED(svcQueryMemory(&m,&page,address))||m.addr>address||!m.size||
+       m.size>UINT64_MAX-m.addr||m.addr+m.size<=address)return 0;
+    *base=m.addr;*size=m.size;*perm=m.perm&7u;
+    *mapped=m.type!=MemType_Unmapped;
+    return 1;
+}
+uint64_t nx_core_mask(void)
+{
+    u64 v=0;
+    return R_SUCCEEDED(svcGetInfo(&v,InfoType_CoreMask,CUR_PROCESS_HANDLE,0))?v:0;
+}
+uint64_t nx_address_max(void)
+{
+    u64 base=0,size=0;
+    if(R_FAILED(svcGetInfo(&base,InfoType_AslrRegionAddress,CUR_PROCESS_HANDLE,0))||
+       R_FAILED(svcGetInfo(&size,InfoType_AslrRegionSize,CUR_PROCESS_HANDLE,0))||
+       !size||size>UINT64_MAX-base)return 0;
+    return base+size-1;
+}

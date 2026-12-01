@@ -10,3 +10,6 @@ Run 46698601370: 17/26 compiled. Seven blocked by sys/syscall.h, one by sys/mman
 
 ## Third CI result
 23/26 compiled plus native platform bridge PASS (46701051416). Fourth overlay prepare_boot.py modifies actual boot and loader, sparse native VM instead of desktop mmap, checked segments/TLS/stack and selected range checks. Low-address audit only, not a reservation or exception handler. No automatic commitment, no general fault recovery, no full HLE/RSX audit. win32_compat.c still blocked; compile only, no NRO.
+
+## Fourth CI result
+Fourth run 46701833769: 25/26 + native bridge PASS, both actual PPU loader and boot scaffold compiled; only win32_compat.c blocked. Fifth overlay preserves upstream pthread waitable objects and CREATE_SUSPENDED gate, native kernel memory queries, guest VM commit/protect and tracked aligned RW host allocations. Reject reserve-only/fixed host allocations, decommit, unsupported protection, live suspension/context operations, VEH registration and priority/affinity changes explicitly. No desktop signals or fake success. Compile only; unsupported API usage must be audited before link/boot; fatal exceptions remain native. No hardware result.

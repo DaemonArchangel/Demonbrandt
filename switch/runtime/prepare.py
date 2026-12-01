@@ -192,3 +192,5 @@ p.write_text(s)
 print("NX thread CPU counter and native stack bounds overlay applied.")
 
 subprocess.check_call([sys.executable,str(pathlib.Path(__file__).resolve().parent/"prepare_boot.py"),str(root)])
+
+subprocess.check_call([sys.executable,str(pathlib.Path(__file__).resolve().parent/"prepare_compat.py"),str(root)])
