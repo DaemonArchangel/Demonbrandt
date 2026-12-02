@@ -18,7 +18,8 @@ fn=once(fn,"            int rc = pthread_cond_timedwait(&q->not_empty, &q->lock,
 p.write_text(s[:start]+fn+s[end:])
 p=root/"runtime/spu/spu_lifted_thread.c"
 s=p.read_text()
-s=once(s,"    spu_run_with_halt(spu_indirect_branch, ctx);",
+if "--after-conflict" not in sys.argv[2:]:
+    s=once(s,"    spu_run_with_halt(spu_indirect_branch, ctx);",
 """    extern void nx_event_peer_gate(void);
     nx_event_peer_gate();
     spu_run_with_halt(spu_indirect_branch, ctx);""")

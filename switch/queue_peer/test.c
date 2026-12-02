@@ -25,9 +25,17 @@ static void conflict_wait(unsigned want){
 static void conflict_set(unsigned phase){
     __atomic_store_n(&conflict_phase,phase,__ATOMIC_RELEASE);
 }
+#ifdef NX_QUEUE_EVENTS_DIAGNOSTIC
+void nx_event_peer_gate(void);
+#endif
 void nx_queue_conflict_gate(unsigned phase){
     conflict_set(phase);
     conflict_wait(phase+1);
+#ifdef NX_QUEUE_EVENTS_DIAGNOSTIC
+    // The host first completes both conflict handshakes, then enters
+    // the blocking pop. Do not gate the worker at initial entry.
+    if(phase==3)nx_event_peer_gate();
+#endif
 }
 #endif
 #ifdef NX_QUEUE_EVENTS_DIAGNOSTIC
@@ -264,6 +272,10 @@ int nx_queue_peer_test(void){
         int stale_ok=contested&&preserved&&sq_rd32(EXIT)==0x1234;
         pass &= check("CONFLICT_STALE_REJECT",stale_ok);
         if(stale_ok)++rejected;
+#ifdef NX_QUEUE_EVENTS_DIAGNOSTIC
+        // Exit 0x1234 requires every lifted LR poll/read/ack check to pass.
+        pass &= check("CONFLICT_LR_EVENT",stale_ok);
+#endif
 #endif
         pass &= check("PEER_ATOMIC_LINES",equal(LF,lf,128)&&equal(Q,q,128));
         pass &= check("PEER_DMA_DATA",equal(LB,in,64)&&equal(QB,out,64)&&

@@ -39,9 +39,25 @@ emit(il(9,0),il(4,0),lq(10,0x200),lq(11,0x210),lq(12,0x220),
 if "--contention" in sys.argv[2:]:
     # Reserve the LF line with three entries, let the real HLE push the
     # fourth entry, then attempt a stale store. Actual status must be 1.
+    if "--events" in sys.argv[2:]:
+        # Clear any previous LR edge, then enable only reservation loss.
+        emit(il(26,0x400),wr(2,26),wr(1,26))
+        emit(ch(0x00f,0,15))
+        fail_if(15,True)
     transfer(10,0x400,128,0xd0)
     emit(rd(27,24),ri(0x7c,4,24,15))
     fail_if(15,False)
+    if "--events" in sys.argv[2:]:
+        # After the real HLE push, require a readable LR notification.
+        # Poll first so a missing edge fails rather than blocking forever.
+        emit(ch(0x00f,0,15))
+        fail_if(15,False)
+        emit(rd(0,15),(0x0c1<<21)|(26<<14)|(15<<7)|15)
+        emit((0x241<<21)|(26<<14)|(15<<7)|15)
+        fail_if(15,True)
+        emit(wr(2,26),ch(0x00f,0,15))
+        fail_if(15,True)
+        emit(il(15,0),wr(1,15))
     emit(lq(16,0x400),(0x241<<21)|(20<<14)|(16<<7)|16,stq(16,0x400))
     transfer(10,0x400,128,0xb4)
     emit(rd(27,25),ri(0x7c,1,25,15))

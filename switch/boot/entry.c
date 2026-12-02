@@ -76,7 +76,9 @@ int main(void)
     if(!nx_event_log_integrity())rc=1;
 #endif
     printf("VM_SHUTDOWN=%s FIXTURE_REMOVE=%s boot_rc=%d\n",clean?"PASS":"FAIL",removed?"PASS":"FAIL",rc);
-#if defined(NX_QUEUE_CONTENTION_DIAGNOSTIC)
+#if defined(NX_QUEUE_CONTENTION_DIAGNOSTIC) && defined(NX_QUEUE_EVENTS_DIAGNOSTIC)
+    printf("M2C11_QUEUE_COMBINED_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
+#elif defined(NX_QUEUE_CONTENTION_DIAGNOSTIC)
     printf("M2C10_QUEUE_CONTENTION_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
 #elif defined(NX_QUEUE_EVENTS_DIAGNOSTIC)
     printf("M2C9C_QUEUE_EVENTS_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");

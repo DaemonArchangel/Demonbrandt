@@ -19,7 +19,7 @@ if a.checked_hle and not a.boot:p.error("--checked-hle requires --boot")
 if a.spurs_queues and not a.boot:p.error("--spurs-queues requires --boot")
 if a.queue_peer and (not a.spurs_queues or a.scheduler):p.error("--queue-peer requires --spurs-queues and excludes --scheduler")
 if a.queue_events and not a.queue_peer:p.error("--queue-events requires --queue-peer")
-if a.queue_contention and (not a.queue_peer or a.queue_events):p.error("--queue-contention requires --queue-peer and excludes --queue-events")
+if a.queue_contention and not a.queue_peer:p.error("--queue-contention requires --queue-peer")
 root=a.root.resolve();base=a.baseline.resolve();out=a.out.resolve()
 out.mkdir(parents=True,exist_ok=True)
 repo=pathlib.Path(__file__).resolve().parents[2]
