@@ -7,6 +7,9 @@ u32 __nx_applet_type=AppletType_Application;
 size_t __nx_heap_size=0;
 extern int nx_synthetic_boot_main(int argc,char** argv);
 extern int nx_synthetic_cleanup(void);
+#ifdef NX_COMPUTE_DIAGNOSTIC
+extern int nx_compute_test(void);
+#endif
 #ifdef NX_TASKSET_ASYNC_DIAGNOSTIC
 extern int nx_async_taskset_test(void);
 #endif
@@ -86,13 +89,20 @@ int main(void)
     printf("SPURS_TASKSET_ASYNC=%s\n",async_ok?"PASS":"FAIL");
     if(!async_ok)rc=1;
 #endif
+#ifdef NX_COMPUTE_DIAGNOSTIC
+    int compute_ok=rc==0&&nx_compute_test();
+    printf("SPU_COMPUTE=%s\n",compute_ok?"PASS":"FAIL");
+    if(!compute_ok)rc=1;
+#endif
     int clean=nx_synthetic_cleanup();
     int removed=remove(path)==0;
 #ifdef NX_QUEUE_EVENTS_DIAGNOSTIC
     if(!nx_event_log_integrity())rc=1;
 #endif
     printf("VM_SHUTDOWN=%s FIXTURE_REMOVE=%s boot_rc=%d\n",clean?"PASS":"FAIL",removed?"PASS":"FAIL",rc);
-#if defined(NX_TASKSET_SPU_WAKE_DIAGNOSTIC)
+#if defined(NX_COMPUTE_DIAGNOSTIC)
+    printf("M2C20_COMPUTE_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
+#elif defined(NX_TASKSET_SPU_WAKE_DIAGNOSTIC)
     printf("M2C19_TASKSET_SPU_WAKE_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
 #elif defined(NX_TASKSET_PPU_LIFTED_DIAGNOSTIC)
     printf("M2C18_TASKSET_PPU_LIFTED_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");

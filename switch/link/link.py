@@ -21,6 +21,7 @@ p.add_argument("--taskset-parked",action="store_true")
 p.add_argument("--taskset-ppu-wake",action="store_true")
 p.add_argument("--taskset-ppu-lifted",action="store_true")
 p.add_argument("--taskset-spu-wake",action="store_true")
+p.add_argument("--compute",action="store_true")
 a=p.parse_args()
 if a.scheduler and not a.boot:p.error("--scheduler requires --boot")
 if a.checked_hle and not a.boot:p.error("--checked-hle requires --boot")
@@ -36,6 +37,7 @@ if a.taskset_parked and not a.taskset_pool:p.error("--taskset-parked requires --
 if a.taskset_ppu_wake and not a.taskset_parked:p.error("--taskset-ppu-wake requires --taskset-parked")
 if a.taskset_ppu_lifted and not a.taskset_ppu_wake:p.error("--taskset-ppu-lifted requires --taskset-ppu-wake")
 if a.taskset_spu_wake and not a.taskset_ppu_lifted:p.error("--taskset-spu-wake requires --taskset-ppu-lifted")
+if a.compute and (not a.taskset_ppu_lifted or a.taskset_spu_wake):p.error("--compute requires --taskset-ppu-lifted and excludes --taskset-spu-wake")
 root=a.root.resolve();base=a.baseline.resolve();out=a.out.resolve()
 out.mkdir(parents=True,exist_ok=True)
 repo=pathlib.Path(__file__).resolve().parents[2]
@@ -73,6 +75,7 @@ if a.taskset_parked:common += ["-DNX_TASKSET_PARKED_DIAGNOSTIC=1"]
 if a.taskset_ppu_wake:common += ["-DNX_TASKSET_PPU_WAKE_DIAGNOSTIC=1"]
 if a.taskset_ppu_lifted:common += ["-DNX_TASKSET_PPU_LIFTED_DIAGNOSTIC=1"]
 if a.taskset_spu_wake:common += ["-DNX_TASKSET_SPU_WAKE_DIAGNOSTIC=1"]
+if a.compute:common += ["-DNX_COMPUTE_DIAGNOSTIC=1"]
 # Match the upstream non-split, no-decrypt, no optional renderer/media/UPnP
 # source collection. Platform-dependent failures are intentionally reported.
 paths=set()
@@ -156,6 +159,7 @@ if a.checked_hle:direct.append(("nx_checked_hle_test",repo/"switch/checked_hle/t
 if a.spurs_queues:direct.append(("nx_spurs_queues_test",repo/"switch/spurs_queues/test.c"))
 if a.taskset:direct.extend([("nx_taskset_test",repo/"switch/taskset/test.c"),("generated_spu",root/"nx_generated/spu/spu_recomp.c")])
 if a.taskset_async:direct.extend([("nx_async_taskset_test",repo/"switch/taskset_async/test.c"),("generated_spu",root/"nx_generated/spu/spu_recomp.c"),("nx_scheduler_log",repo/"switch/scheduler/log.c")])
+if a.compute:direct.append(("nx_compute_test",repo/"switch/compute/test.c"))
 if a.queue_peer:direct.extend([("nx_queue_peer_test",repo/"switch/queue_peer/test.c"),("generated_spu",root/"nx_generated/spu/spu_recomp.c"),("nx_scheduler_log",repo/"switch/scheduler/log.c")])
 if a.scheduler:direct.extend([("nx_scheduler_test",repo/"switch/scheduler/test.c"),("generated_spu",root/"nx_generated/spu/spu_recomp.c"),("nx_scheduler_log",repo/"switch/scheduler/log.c")])
 items=[(x.relative_to(root).as_posix().replace("/","__"),x,False) for x in sorted(paths)]

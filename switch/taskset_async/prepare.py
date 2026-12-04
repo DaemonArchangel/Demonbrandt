@@ -85,6 +85,35 @@ if "--spu-wake" in sys.argv[2:]:
     w.extend([0x40200000]*(0x200//4-len(w))) # unreachable padding
     w.extend(sender)
     symbols.append({"name":"nx_sender","addr":0x1200,"size":4*len(sender)})
+if "--compute" in sys.argv[2:]:
+    # Four independent vectors, two coupled add/XOR recurrences.
+    # r3 = input EA; output is input+128. One bounded DMA GET/PUT each.
+    compute=[il(9,0),ri(0x1c,128,3,21)]
+    failures=[]
+    def dma(ea,cmd):
+        compute.extend([il(10,0x400),il(11,64),il(12,2),il(13,cmd),
+            wr(16,10),wr(17,9),wr(18,ea),wr(19,11),wr(20,12),wr(21,13),
+            il(15,4),wr(22,15),il(15,2),wr(23,15),rd(24,15),ri(0x7c,4,15,15)])
+        failures.append(len(compute));compute.append(0)
+    def rr(op,t,x,y):return (op<<21)|(y<<14)|(x<<7)|t
+    dma(3,0x40)
+    compute.extend([ri(0x34,0x40+i,9,16+i) for i in range(4)])
+    compute.append(il(7,30000))
+    loop=len(compute)
+    for _ in range(8):
+        compute.extend([rr(0x0c0,16,16,17),rr(0x241,17,17,16),
+                        rr(0x0c0,18,18,19),rr(0x241,19,19,18)])
+    compute.append(ri(0x1c,-1,7,7))
+    compute.append((0x42<<23)|(((loop-len(compute))&0xffff)<<7)|7)
+    compute.extend([ri(0x24,0x40+i,9,16+i) for i in range(4)])
+    dma(21,0x20)
+    compute.extend([il(17,0x1234),ri(0x24,0x30,9,17),0x102])
+    bad=len(compute);compute.append(0x102)
+    for i in failures:compute[i]=(0x40<<23)|(((bad-i)&0xffff)<<7)|15
+    assert len(w)<=0x400//4
+    w.extend([0x40200000]*(0x400//4-len(w)))
+    w.extend(compute)
+    symbols.append({"name":"nx_compute","addr":0x1400,"size":4*len(compute)})
 code=struct.pack(">"+"I"*len(w),*w)
 sys.path.insert(0,str(root/"tools"))
 from wrap_spu_elf import wrap
@@ -97,6 +126,9 @@ for token in ("spu_func_00001000","spu_indirect_branch","spu_call_done","spu_wrc
     assert token in src,token
 if "--spu-wake" in sys.argv[2:]:
     for token in ("spu_func_00001200","spu_xor","spu_ls_read128","spu_ls_write128"):
+        assert token in src,token
+if "--compute" in sys.argv[2:]:
+    for token in ("spu_func_00001400","spu_a(","spu_xor","spu_ls_read128","spu_ls_write128"):
         assert token in src,token
 (out/"async_fixture.h").write_text("static const unsigned char async_elf[]={"+",".join(map(str,elf))+"};\n")
 print("M2c13 original WAIT_SIGNAL/EXIT leaf and bounded worker overlay ready")
