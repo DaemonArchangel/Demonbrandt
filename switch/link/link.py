@@ -22,6 +22,7 @@ p.add_argument("--taskset-ppu-wake",action="store_true")
 p.add_argument("--taskset-ppu-lifted",action="store_true")
 p.add_argument("--taskset-spu-wake",action="store_true")
 p.add_argument("--compute",action="store_true")
+p.add_argument("--compute-scale",action="store_true")
 a=p.parse_args()
 if a.scheduler and not a.boot:p.error("--scheduler requires --boot")
 if a.checked_hle and not a.boot:p.error("--checked-hle requires --boot")
@@ -38,6 +39,7 @@ if a.taskset_ppu_wake and not a.taskset_parked:p.error("--taskset-ppu-wake requi
 if a.taskset_ppu_lifted and not a.taskset_ppu_wake:p.error("--taskset-ppu-lifted requires --taskset-ppu-wake")
 if a.taskset_spu_wake and not a.taskset_ppu_lifted:p.error("--taskset-spu-wake requires --taskset-ppu-lifted")
 if a.compute and (not a.taskset_ppu_lifted or a.taskset_spu_wake):p.error("--compute requires --taskset-ppu-lifted and excludes --taskset-spu-wake")
+if a.compute_scale and not a.compute:p.error("--compute-scale requires --compute")
 root=a.root.resolve();base=a.baseline.resolve();out=a.out.resolve()
 out.mkdir(parents=True,exist_ok=True)
 repo=pathlib.Path(__file__).resolve().parents[2]
@@ -76,6 +78,7 @@ if a.taskset_ppu_wake:common += ["-DNX_TASKSET_PPU_WAKE_DIAGNOSTIC=1"]
 if a.taskset_ppu_lifted:common += ["-DNX_TASKSET_PPU_LIFTED_DIAGNOSTIC=1"]
 if a.taskset_spu_wake:common += ["-DNX_TASKSET_SPU_WAKE_DIAGNOSTIC=1"]
 if a.compute:common += ["-DNX_COMPUTE_DIAGNOSTIC=1"]
+if a.compute_scale:common += ["-DNX_COMPUTE_SCALE_DIAGNOSTIC=1"]
 # Match the upstream non-split, no-decrypt, no optional renderer/media/UPnP
 # source collection. Platform-dependent failures are intentionally reported.
 paths=set()

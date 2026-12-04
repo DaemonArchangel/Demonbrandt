@@ -13,7 +13,11 @@
 
 enum { BASE=0x0030b000, STRIDE=0x200, N=30000, UNROLL=8, ROUNDS=4 };
 extern void spu_func_00001400(spu_context*);
+#ifdef NX_COMPUTE_SCALE_DIAGNOSTIC
+static unsigned char local[3][SPU_LS_SIZE] __attribute__((aligned(16)));
+#else
 static unsigned char local[2][SPU_LS_SIZE] __attribute__((aligned(16)));
+#endif
 struct job { unsigned id; uint32_t ea; uint64_t start,end; int rc; };
 static unsigned arrived,release_workers;
 static uint64_t now(void){
@@ -128,3 +132,73 @@ int nx_compute_test(void){
         serial_ns,parallel_ns,overlaps);
     return rounds==ROUNDS;
 }
+
+#ifdef NX_COMPUTE_SCALE_DIAGNOSTIC
+/* Keep the M2c20 leaf and reference unchanged. Compare equal work (three
+ * jobs) using waves of 1, 2+1, or 3. Report the execution envelope of each
+ * wave, excluding thread creation, joins and reference checking. */
+static uint64_t scale_wave(struct job* jobs,unsigned n,unsigned round,
+                           unsigned mode,unsigned wave,int* ok){
+    pthread_attr_t attr;pthread_t threads[3];
+    if(!n||n>3||pthread_attr_init(&attr)||
+       pthread_attr_setstacksize(&attr,2*1024*1024))abort();
+    __atomic_store_n(&arrived,0,__ATOMIC_RELEASE);
+    __atomic_store_n(&release_workers,0,__ATOMIC_RELEASE);
+    for(unsigned i=0;i<n;++i)
+        if(pthread_create(&threads[i],&attr,run,&jobs[i]))abort();
+    wait_for(&arrived,n);
+    __atomic_store_n(&release_workers,1,__ATOMIC_RELEASE);
+    for(unsigned i=0;i<n;++i)if(pthread_join(threads[i],NULL))abort();
+    pthread_attr_destroy(&attr);
+    uint64_t first=jobs[0].start,last=jobs[0].end;
+    uint64_t latest=jobs[0].start,earliest=jobs[0].end;
+    for(unsigned i=0;i<n;++i){
+        struct job* j=&jobs[i];
+        if(j->start<first)first=j->start;
+        if(j->end>last)last=j->end;
+        if(j->start>latest)latest=j->start;
+        if(j->end<earliest)earliest=j->end;
+    }
+    for(unsigned i=0;i<n;++i){
+        struct job* j=&jobs[i];
+        int pass=verify(j,round);
+        *ok &= pass;
+        printf("SCALE_JOB round=%u mode=%u wave=%u id=%u start_ns=%" PRIu64
+            " end_ns=%" PRIu64 " %s\n",round,mode,wave,j->id,
+            j->start-first,j->end-first,pass?"PASS":"FAIL");
+    }
+    uint64_t envelope=last-first,common=earliest>latest?earliest-latest:0;
+    printf("SCALE_WAVE round=%u mode=%u wave=%u jobs=%u envelope_ns=%" PRIu64
+        " common_ns=%" PRIu64 " %s\n",round,mode,wave,n,envelope,common,*ok?"PASS":"FAIL");
+    return envelope;
+}
+int nx_compute_scale_test(void){
+    int mapped=nx_dma_range_rw(BASE,3*STRIDE);
+    printf("SCALE_MAPPED=%s\n",mapped?"PASS":"FAIL");
+    if(!mapped)return 0;
+    uint64_t totals[3]={0,0,0};
+    for(unsigned r=0;r<ROUNDS;++r){
+        uint64_t times[3]={0,0,0};
+        for(unsigned step=0;step<3;++step){
+            unsigned mode=1+(r+step)%3;
+            struct job j[3]={{.id=0,.ea=BASE+16},
+                {.id=1,.ea=BASE+STRIDE+16},{.id=2,.ea=BASE+2*STRIDE+16}};
+            for(unsigned i=0;i<3;++i)if(!prepare(&j[i],r+16))return 0;
+            int ok=1;
+            unsigned wave=0;
+            for(unsigned offset=0;offset<3;offset+=mode){
+                unsigned n=3-offset<mode?3-offset:mode;
+                times[mode-1]+=scale_wave(j+offset,n,r+16,mode,wave++,&ok);
+                if(!ok)return 0;
+            }
+            totals[mode-1]+=times[mode-1];
+        }
+        printf("SCALE_ROUND=%u one_ns=%" PRIu64 " two_ns=%" PRIu64
+            " three_ns=%" PRIu64 " PASS\n",r+16,times[0],times[1],times[2]);
+    }
+    printf("SCALE_ROUNDS=4/4 LEAVES=36 VECTOR_OPS=34560000 DMA_BYTES=4608\n");
+    printf("SCALE_PROFILE one_ns=%" PRIu64 " two_ns=%" PRIu64
+        " three_ns=%" PRIu64 "\n",totals[0],totals[1],totals[2]);
+    return 1;
+}
+#endif
