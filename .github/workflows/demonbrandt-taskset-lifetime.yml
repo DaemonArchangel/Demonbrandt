@@ -1,0 +1,84 @@
+name: Demonbrandt Switch M2c14 queued task lifetime
+on:
+  push:
+    paths:
+      - 'switch/boot/**'
+      - 'switch/link/**'
+      - 'switch/runtime/**'
+      - 'switch/vm/**'
+      - 'switch/sysmem/**'
+      - 'switch/spu/**'
+      - 'switch/spurs_queues/**'
+      - 'switch/taskset/**'
+      - 'switch/taskset_async/**'
+      - 'switch/scheduler/log.c'
+      - 'switch/taskset_lifetime/**'
+      - '.github/workflows/demonbrandt-taskset-lifetime.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  link:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch pinned runtime and apply native overlays
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p out/link-frontier
+          git init out/ps3recomp
+          git -C out/ps3recomp fetch --depth=1 https://github.com/JonathanDC64/ps3recomp.git 3b71de065cbc548e7356a7e685ded1249a70702a
+          git -C out/ps3recomp checkout --detach FETCH_HEAD
+          python3 switch/runtime/prepare.py out/ps3recomp
+          python3 switch/link/prepare.py out/ps3recomp
+          python3 switch/boot/prepare.py out/ps3recomp
+          python3 switch/taskset_async/prepare.py out/ps3recomp
+          python3 switch/taskset_lifetime/prepare.py out/ps3recomp
+          git -C out/ps3recomp diff --check
+          git -C out/ps3recomp diff > out/link-frontier/overlay.diff
+      - name: Rebuild verified 26-source baseline
+        run: python3 switch/runtime/compile.py out/ps3recomp out/runtime-frontier --jobs 2
+      - name: Compile remaining headless runtime and attempt strict link
+        run: python3 switch/link/link.py out/ps3recomp out/runtime-frontier out/link-frontier --jobs 2 --boot --spurs-queues --taskset-async --taskset-lifetime
+      - name: Package synthetic diagnostic NRO
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p out/boot-nro
+          "$DEVKITPRO/tools/bin/elf2nro" out/link-frontier/runtime.elf out/boot-nro/des_nx_taskset_lifetime.nro
+          test -s out/boot-nro/des_nx_taskset_lifetime.nro
+          sha256sum out/boot-nro/des_nx_taskset_lifetime.nro > out/boot-nro/SHA256SUMS
+          cp switch/taskset_lifetime/README.md out/boot-nro/
+      - name: Publish hardware diagnostic
+        uses: actions/upload-artifact@v4
+        with:
+          name: demonbrandt-nx-m2c14-taskset-lifetime
+          path: out/boot-nro/
+      - name: Publish reports regardless of result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demonbrandt-nx-m2c14-taskset-lifetime-report
+          path: |
+            out/runtime-frontier/*.log
+            out/runtime-frontier/report.*
+            out/link-frontier/*.log
+            out/link-frontier/report.*
+            out/link-frontier/runtime.map
+            out/link-frontier/overlay.diff
+            switch/link/
+            switch/taskset_async/
+            switch/taskset_lifetime/
+            out/ps3recomp/nx_generated/spu/spu_recomp.c
+            out/ps3recomp/nx_generated/spu/async_task.elf
+          if-no-files-found: warn
+      - name: Job summary
+        if: always()
+        shell: bash
+        run: |
+          if test -f out/link-frontier/report.md; then cat out/link-frontier/report.md >> "$GITHUB_STEP_SUMMARY"; fi

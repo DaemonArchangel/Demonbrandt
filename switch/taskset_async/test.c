@@ -1,5 +1,8 @@
 // Original asynchronous leaf, real HLE taskset syscalls and lifecycle.
 #include "libs/spurs/spurs_taskset.h"
+#ifdef NX_TASKSET_LIFETIME_DIAGNOSTIC
+#include "libs/spurs/cellSpurs.h"
+#endif
 #include "runtime/spu/spu_workload.h"
 #include "nx_vm.h"
 #include "nx_dma_range.h"
@@ -19,6 +22,9 @@ extern void spu_taskset_mark_running(uint32_t,uint32_t,int);
 extern void spu_taskset_signal_task(uint32_t,uint32_t);
 extern unsigned nx_scheduler_log_failures(void);
 static unsigned waits,done;
+#ifdef NX_TASKSET_LIFETIME_DIAGNOSTIC
+static unsigned hold_start,start_seen,release_start,reject_launch;
+#endif
 void nx_async_wait_enter(uint32_t ts,uint32_t id){
     if(ts==TS&&id==TASK)__atomic_add_fetch(&waits,1,__ATOMIC_RELEASE);
 }
@@ -31,6 +37,20 @@ static int until(unsigned* p,unsigned target){
     }
     return 0;
 }
+#ifdef NX_TASKSET_LIFETIME_DIAGNOSTIC
+void nx_async_before_start(uint32_t ts,uint32_t id){
+    if(ts==TS&&id==TASK&&__atomic_load_n(&hold_start,__ATOMIC_ACQUIRE)){
+        __atomic_store_n(&start_seen,1,__ATOMIC_RELEASE);
+        if(!until(&release_start,1))abort();
+    }
+}
+int nx_async_reject_launch(void){
+    return __atomic_exchange_n(&reject_launch,0,__ATOMIC_ACQ_REL)!=0;
+}
+static int public_join(void){
+    return cellSpursJoinTaskset((CellSpursTaskset*)(uintptr_t)TS);
+}
+#endif
 static int check(const char* name,int ok){printf("%s=%s\n",name,ok?"PASS":"FAIL");return ok;}
 static int match(uint32_t ea,unsigned char value,unsigned len){
     unsigned char b[32];if(len>sizeof b||!nx_vm_copy_from_guest(b,ea,len))return 0;
@@ -109,6 +129,55 @@ int nx_async_taskset_test(void){
         if(!ok)return 0;
         ++successes;
     }
+#ifdef NX_TASKSET_LIFETIME_DIAGNOSTIC
+    // Force the window between an accepted submit and job_begin. An
+    // early latched signal would let the leaf write output if stale
+    // generation cancellation were accidentally bypassed.
+    spu_taskset_shutdown(TS);
+    memset(vm_base+TS,0,0x2000);
+    spurs_taskset_init(TS,OWNER,0,0,CSTS_STRUCT_END,0,0);
+    spu_taskset_created(TS);
+    const uint32_t args[4]={OUT,0,0,0},pattern[4]={0xffffffff,0xffffffff,0xffffffff,0xffffffff};
+    spurs_taskset_add_task(TS,TASK,ELF,0,args,pattern);
+    unsigned char buf[48];memset(buf,0xa5,sizeof buf);
+    if(!nx_vm_copy_to_guest(OUT-16,buf,sizeof buf))return 0;
+    __atomic_store_n(&waits,0,__ATOMIC_RELEASE);
+    __atomic_store_n(&hold_start,1,__ATOMIC_RELEASE);
+    spu_taskset_signal_task(TS,TASK);
+    spu_taskset_mark_running(TS,TASK,1);
+    spu_workload_set_dispatch_task(TS,TASK);
+    if(!spu_workload_dispatch_async(vm_base+ELF,(uint32_t)n,0))return check("LIFETIME_SUBMIT",0);
+    if(!until(&start_seen,1))abort();
+    int ok=check("LIFETIME_QUEUED_VISIBLE",spu_taskset_join(TS,0)==1&&
+        __atomic_load_n(&done,__ATOMIC_ACQUIRE)==3&&match(OUT,0xa5,16));
+    ok &= check("LIFETIME_PUBLIC_JOIN_BUSY",(uint32_t)public_join()==(uint32_t)CELL_SPURS_TASK_ERROR_BUSY);
+    spu_taskset_shutdown(TS);
+    ok &= check("LIFETIME_SHUTDOWN_STILL_PENDING",spu_taskset_join(TS,0)==1);
+    __atomic_store_n(&release_start,1,__ATOMIC_RELEASE);
+    if(!until(&done,4))abort();
+    ok &= check("LIFETIME_STALE_NEVER_RAN",match(OUT,0xa5,16)&&
+        __atomic_load_n(&waits,__ATOMIC_ACQUIRE)==0&&spu_taskset_join(TS,0)==0);
+    ok &= check("LIFETIME_PUBLIC_JOIN_EMPTY",public_join()==0);
+    ok &= check("LIFETIME_SENTINELS",match(OUT-16,0xa5,16)&&match(OUT+16,0xa5,16));
+    __atomic_store_n(&hold_start,0,__ATOMIC_RELEASE);
+    // Inject a failure at actual pool entry; test caller rollback, not
+    // real allocator exhaustion. Do not touch guest memory until joined.
+    spu_taskset_shutdown(TS);
+    memset(vm_base+TS,0,0x2000);
+    spurs_taskset_init(TS,OWNER,0,0,CSTS_STRUCT_END,0,0);
+    spu_taskset_created(TS);
+    spurs_taskset_add_task(TS,TASK,ELF,0,args,pattern);
+    spu_workload_set_dispatch_task(TS,TASK);
+    __atomic_store_n(&reject_launch,1,__ATOMIC_RELEASE);
+    int accepted=spu_workload_dispatch_async(vm_base+ELF,(uint32_t)n,0);
+    if(accepted)abort();
+    ok &= check("LIFETIME_LAUNCH_ROLLBACK",spu_taskset_join(TS,0)==0&&
+        public_join()==0&&__atomic_load_n(&done,__ATOMIC_ACQUIRE)==4&&
+        !__atomic_load_n(&reject_launch,__ATOMIC_ACQUIRE)&&match(OUT,0xa5,16));
+    spu_taskset_shutdown(TS);
+    if(!ok)return 0;
+    printf("LIFETIME_QUEUED_CANCELS=1 LAUNCH_ROLLBACKS=1 WORKERS=4\n");
+#endif
     unsigned errors=nx_scheduler_log_failures();
     printf("ASYNC_ROUNDS=%u/3 WORKERS=%u LOG_ERRORS=%u\n",successes,
            __atomic_load_n(&done,__ATOMIC_ACQUIRE),errors);
