@@ -25,6 +25,10 @@ static unsigned waits,done;
 #ifdef NX_TASKSET_POOL_DIAGNOSTIC
 #include "runtime/spu/spu_async_pool.h"
 static unsigned pool_active,pool_starts,pool_reuses,pool_waits[2];
+#ifdef NX_TASKSET_PARKED_DIAGNOSTIC
+static unsigned park_arrived;
+extern int nx_parked_verify(uint32_t,uint32_t,uint32_t,unsigned);
+#endif
 enum { POOL_OTHER=67, POOL_OUT=OUT+0x80 };
 int nx_async_pool_phase(void){return __atomic_load_n(&pool_active,__ATOMIC_ACQUIRE)!=0;}
 void nx_async_pool_worker_started(void){if(nx_async_pool_phase())__atomic_add_fetch(&pool_starts,1,__ATOMIC_RELEASE);}
@@ -52,6 +56,14 @@ static int until(unsigned* p,unsigned target){
     }
     return 0;
 }
+#ifdef NX_TASKSET_PARKED_DIAGNOSTIC
+void nx_async_park_barrier(uint32_t ts,uint32_t id){
+    if(ts==TS&&nx_async_pool_phase()&&(id==TASK||id==POOL_OTHER)){
+        __atomic_add_fetch(&park_arrived,1,__ATOMIC_ACQ_REL);
+        if(!until(&park_arrived,2))abort();
+    }
+}
+#endif
 #ifdef NX_TASKSET_LIFETIME_DIAGNOSTIC
 void nx_async_before_start(uint32_t ts,uint32_t id){
     if(ts==TS&&id==TASK&&__atomic_load_n(&hold_start,__ATOMIC_ACQUIRE)){
@@ -113,16 +125,28 @@ static int pool_test(size_t n){
             spu_taskset_mark_running(TS,ids[j],1);
             __atomic_store_n(&pool_waits[j],0,__ATOMIC_RELEASE);
         }
+#ifdef NX_TASKSET_PARKED_DIAGNOSTIC
+        __atomic_store_n(&park_arrived,0,__ATOMIC_RELEASE);
+#endif
         // Stagger entry to avoid conflating the independent parked-table
         // insertion race with worker reuse. Both then remain concurrently
         // alive and blocked in the actual condition-variable path.
         for(unsigned j=0;j<2;++j){
             spu_workload_set_dispatch_task(TS,ids[j]);
             if(!spu_workload_dispatch_async(vm_base+ELF,(uint32_t)n,0))abort();
+#ifndef NX_TASKSET_PARKED_DIAGNOSTIC
             if(!until(&pool_waits[j],1))abort();
+#endif
         }
+#ifdef NX_TASKSET_PARKED_DIAGNOSTIC
+        if(!until(&pool_waits[0],1)||!until(&pool_waits[1],1))abort();
+#endif
         int pass=check("POOL_TWO_PARKED",spu_taskset_join(TS,0)==2&&
             spu_async_pool_idle()==0&&match(OUT,0xa5,16)&&match(POOL_OUT,0xa5,16));
+#ifdef NX_TASKSET_PARKED_DIAGNOSTIC
+        pass &= check("PARKED_BOTH_REGISTERED",nx_parked_verify(TS,TASK,POOL_OTHER,3)&&
+            __atomic_load_n(&park_arrived,__ATOMIC_ACQUIRE)==2);
+#endif
         // Alternate release order, leaving the other worker parked.
         unsigned first=round%2,second=1-first;
         spu_taskset_signal_task(TS,ids[first]);
@@ -131,6 +155,9 @@ static int pool_test(size_t n){
             marker_at(dst[first])&&match(dst[second],0xa5,16)&&
             !bit(CSTS_ENABLED,ids[first])&&bit(CSTS_ENABLED,ids[second])&&
             !bit(CSTS_SIGNALLED,ids[first]));
+#ifdef NX_TASKSET_PARKED_DIAGNOSTIC
+        pass &= check("PARKED_SINGLE_REMAINS",nx_parked_verify(TS,TASK,POOL_OTHER,1u<<second));
+#endif
         spu_taskset_signal_task(TS,ids[second]);
         if(!idle_wait(2))abort();
         pass &= check("POOL_ROUND_JOIN",spu_taskset_join(TS,0)==0&&
@@ -140,6 +167,9 @@ static int pool_test(size_t n){
                 !bit(CSTS_ENABLED,ids[j])&&!bit(CSTS_READY,ids[j])&&
                 !bit(CSTS_PENDING_READY,ids[j])&&!bit(CSTS_SIGNALLED,ids[j]);
         }
+#ifdef NX_TASKSET_PARKED_DIAGNOSTIC
+        pass &= check("PARKED_REGISTRY_EMPTY",nx_parked_verify(TS,TASK,POOL_OTHER,0));
+#endif
         pass &= check("POOL_RESULT_STATE",pass);
         printf("POOL_ROUND=%u starts=%u reuses=%u idle=%d %s\n",round,
             __atomic_load_n(&pool_starts,__ATOMIC_ACQUIRE),
