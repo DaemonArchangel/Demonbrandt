@@ -1,0 +1,116 @@
+// Original asynchronous leaf, real HLE taskset syscalls and lifecycle.
+#include "libs/spurs/spurs_taskset.h"
+#include "runtime/spu/spu_workload.h"
+#include "nx_vm.h"
+#include "nx_dma_range.h"
+#include "async_fixture.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+enum {TS=0x00306000,ELF=0x00308000,OWNER=0x00309000,OUT=0x0030a100,TASK=3,OTHER=5};
+extern void spu_func_00001000(spu_context*);
+extern void spu_recomp_register(void);
+extern void spu_taskset_created(uint32_t);
+extern void spu_taskset_shutdown(uint32_t);
+extern int spu_taskset_join(uint32_t,unsigned);
+extern void spu_workload_set_dispatch_task(uint32_t,uint32_t);
+extern void spu_taskset_mark_running(uint32_t,uint32_t,int);
+extern void spu_taskset_signal_task(uint32_t,uint32_t);
+extern unsigned nx_scheduler_log_failures(void);
+static unsigned waits,done;
+void nx_async_wait_enter(uint32_t ts,uint32_t id){
+    if(ts==TS&&id==TASK)__atomic_add_fetch(&waits,1,__ATOMIC_RELEASE);
+}
+void nx_async_worker_done(void){__atomic_add_fetch(&done,1,__ATOMIC_RELEASE);}
+static int until(unsigned* p,unsigned target){
+    struct timespec delay={0,1000000};
+    for(unsigned i=0;i<4000;++i){
+        if(__atomic_load_n(p,__ATOMIC_ACQUIRE)>=target)return 1;
+        nanosleep(&delay,NULL);
+    }
+    return 0;
+}
+static int check(const char* name,int ok){printf("%s=%s\n",name,ok?"PASS":"FAIL");return ok;}
+static int match(uint32_t ea,unsigned char value,unsigned len){
+    unsigned char b[32];if(len>sizeof b||!nx_vm_copy_from_guest(b,ea,len))return 0;
+    for(unsigned i=0;i<len;++i)if(b[i]!=value)return 0;
+    return 1;
+}
+static int marker(void){
+    unsigned char b[16];
+    if(!nx_vm_copy_from_guest(b,OUT,16))return 0;
+    for(unsigned i=0;i<16;i+=4)if(b[i]!=0||b[i+1]!=0||b[i+2]!=0x12||b[i+3]!=0x34)return 0;
+    return 1;
+}
+static int bit(unsigned off,unsigned id){return spurs_bitset_test(TS+off,id);}
+int nx_async_taskset_test(void){
+    if(!check("ASYNC_MAPPED",nx_dma_range_rw(TS,0x2000)&&nx_dma_range_rw(ELF,0x1000)&&
+        nx_dma_range_rw(OWNER,0x1000)&&nx_dma_range_rw(OUT-16,48)&&sizeof async_elf<=0x1000))return 0;
+    // Disable optional title-specific approximations; no fabricated signals.
+    unsetenv("LBP_WS_DRAIN");unsetenv("LBP_PERSIST_LS");unsetenv("LBP_SPU_SERIAL");
+    unsetenv("LBP_NO_TASKSET");unsetenv("SPURS_ROUND_NOTIFY");unsetenv("SPURS_EF_SPU_REPLY");
+    if(!nx_vm_copy_to_guest(ELF,async_elf,sizeof async_elf))return 0;
+    size_t n=spu_elf_image_size(vm_base+ELF,sizeof async_elf);
+    if(!check("ASYNC_ELF",n>0&&n<=sizeof async_elf))return 0;
+    spu_recomp_register();
+    uint64_t fp=spu_workload_fingerprint(vm_base+ELF,n);
+    spu_workload_register(fp,spu_func_00001000,"nx_async_task");
+    if(!check("ASYNC_FINGERPRINT",spu_workload_find(fp)==spu_func_00001000))return 0;
+    unsigned successes=0;
+    for(unsigned mode=0;mode<3;++mode){
+        // Same guest address reused only after the previous worker has
+        // finished the job and pool teardown.
+        spu_taskset_shutdown(TS);
+        memset(vm_base+TS,0,0x2000);
+        spurs_taskset_init(TS,OWNER,0,0,CSTS_STRUCT_END,0,0);
+        spu_taskset_created(TS);
+        const uint32_t args[4]={OUT,0,0,0},pattern[4]={0xffffffff,0xffffffff,0xffffffff,0xffffffff};
+        spurs_taskset_add_task(TS,TASK,ELF,0,args,pattern);
+        unsigned char buf[48];memset(buf,0xa5,sizeof buf);
+        if(!nx_vm_copy_to_guest(OUT-16,buf,sizeof buf))return 0;
+        __atomic_store_n(&waits,0,__ATOMIC_RELEASE);
+        unsigned target=mode+1;
+        if(mode==0)spu_taskset_signal_task(TS,TASK); // signal-before-wait
+        spu_taskset_mark_running(TS,TASK,1);
+        spu_workload_set_dispatch_task(TS,TASK);
+        if(!check("ASYNC_DISPATCH",spu_workload_dispatch_async(vm_base+ELF,(uint32_t)n,0)))return 0;
+        int ok=1;
+        if(mode!=0){
+            // The callback executes under the runtime's real signal mutex.
+            // The actual signal sender acquires that same mutex.
+            if(!until(&waits,1))abort();
+            if(mode==1){
+                unsigned prior=__atomic_load_n(&waits,__ATOMIC_ACQUIRE);
+                spu_taskset_signal_task(TS,OTHER);
+                if(!until(&waits,prior+1))abort();
+                ok=check("ASYNC_OTHER_SIGNAL_IGNORED",match(OUT,0xa5,16)&&
+                    __atomic_load_n(&done,__ATOMIC_ACQUIRE)<target&&bit(CSTS_SIGNALLED,OTHER));
+                spu_taskset_signal_task(TS,TASK);
+            }else{
+                ok=check("ASYNC_PARKED_BEFORE_SHUTDOWN",match(OUT,0xa5,16)&&
+                    __atomic_load_n(&done,__ATOMIC_ACQUIRE)<target);
+                spu_taskset_shutdown(TS);
+            }
+        }
+        // No VM cleanup or fixture reuse until worker has completed.
+        if(!until(&done,target)){puts("ASYNC_WORKER_TIMEOUT");fflush(stdout);abort();}
+        ok &= check("ASYNC_JOIN",spu_taskset_join(TS,1000)==0);
+        ok &= check("ASYNC_SENTINELS",match(OUT-16,0xa5,16)&&match(OUT+16,0xa5,16));
+        if(mode!=2){
+            ok &= check("ASYNC_LEAF_RESULT",marker()&&!bit(CSTS_SIGNALLED,TASK)&&
+                !bit(CSTS_ENABLED,TASK)&&!bit(CSTS_READY,TASK)&&!bit(CSTS_PENDING_READY,TASK));
+            if(mode==0)ok &= check("ASYNC_LATCHED",__atomic_load_n(&waits,__ATOMIC_ACQUIRE)==0);
+        }else{
+            ok &= check("ASYNC_CANCELLED",match(OUT,0xa5,16));
+        }
+        printf("ASYNC_ROUND mode=%u waits=%u completed=%u %s\n",mode,
+            __atomic_load_n(&waits,__ATOMIC_ACQUIRE),__atomic_load_n(&done,__ATOMIC_ACQUIRE),ok?"PASS":"FAIL");
+        if(!ok)return 0;
+        ++successes;
+    }
+    unsigned errors=nx_scheduler_log_failures();
+    printf("ASYNC_ROUNDS=%u/3 WORKERS=%u LOG_ERRORS=%u\n",successes,
+           __atomic_load_n(&done,__ATOMIC_ACQUIRE),errors);
+    return successes==3&&errors==0;
+}
