@@ -25,6 +25,10 @@ static unsigned waits,done;
 #ifdef NX_TASKSET_POOL_DIAGNOSTIC
 #include "runtime/spu/spu_async_pool.h"
 static unsigned pool_active,pool_starts,pool_reuses,pool_waits[2];
+#ifdef NX_TASKSET_PPU_WAKE_DIAGNOSTIC
+static unsigned ppu_broadcasts,ppu_wake_errors,ppu_wait_timeouts;
+extern int nx_ppu_signal_cas(uint32_t,uint64_t,uint64_t,unsigned);
+#endif
 #ifdef NX_TASKSET_PARKED_DIAGNOSTIC
 static unsigned park_arrived;
 extern int nx_parked_verify(uint32_t,uint32_t,uint32_t,unsigned);
@@ -34,6 +38,16 @@ int nx_async_pool_phase(void){return __atomic_load_n(&pool_active,__ATOMIC_ACQUI
 void nx_async_pool_worker_started(void){if(nx_async_pool_phase())__atomic_add_fetch(&pool_starts,1,__ATOMIC_RELEASE);}
 void nx_async_pool_worker_reused(void){if(nx_async_pool_phase())__atomic_add_fetch(&pool_reuses,1,__ATOMIC_RELEASE);}
 extern int nx_async_pool_drain_idle(void);
+#ifdef NX_TASKSET_PPU_WAKE_DIAGNOSTIC
+void nx_ppu_signal_broadcast(uint32_t ea,int rc){
+    if(!nx_async_pool_phase())return;
+    if(rc||(ea&~127u)!=TS)__atomic_add_fetch(&ppu_wake_errors,1,__ATOMIC_RELEASE);
+    else __atomic_add_fetch(&ppu_broadcasts,1,__ATOMIC_RELEASE);
+}
+void nx_ppu_signal_wait_timeout(void){
+    if(nx_async_pool_phase())__atomic_add_fetch(&ppu_wait_timeouts,1,__ATOMIC_RELEASE);
+}
+#endif
 #endif
 #ifdef NX_TASKSET_LIFETIME_DIAGNOSTIC
 static unsigned hold_start,start_seen,release_start,reject_launch;
@@ -101,6 +115,20 @@ static int idle_wait(unsigned expected){
     }
     return 0;
 }
+#ifdef NX_TASKSET_PPU_WAKE_DIAGNOSTIC
+static unsigned broadcasts(void){return __atomic_load_n(&ppu_broadcasts,__ATOMIC_ACQUIRE);}
+static int ppu_wake(unsigned id,unsigned width){
+    const unsigned bits=width*8;
+    uint32_t ea=TS+CSTS_SIGNALLED+(id/bits)*width;
+    uint64_t mask=UINT64_C(1)<<(bits-1-id%bits);
+    unsigned before=broadcasts();
+    // The target word starts clear. Deliberately mismatched expected value
+    // must neither change guest state nor notify. Real CAS then publishes it.
+    int failed=!nx_ppu_signal_cas(ea,mask,mask,width)&&!bit(CSTS_SIGNALLED,id)&&broadcasts()==before;
+    int success=nx_ppu_signal_cas(ea,0,mask,width)&&broadcasts()==before+1;
+    return check(width==4?"PPU_WAKE_32":"PPU_WAKE_64",failed&&success);
+}
+#endif
 static int pool_test(size_t n){
     if(!check("POOL_MAPPED",nx_dma_range_rw(POOL_OUT-16,48)))return 0;
     if(!check("POOL_INITIAL_EMPTY",spu_async_pool_idle()==0&&
@@ -149,7 +177,20 @@ static int pool_test(size_t n){
 #endif
         // Alternate release order, leaving the other worker parked.
         unsigned first=round%2,second=1-first;
+#ifdef NX_TASKSET_PPU_WAKE_DIAGNOSTIC
+        // Commit and clear an unrelated bit on the same cache line. Neither
+        // parked task has that bit; the real selective wake path must ignore it.
+        unsigned before=broadcasts();
+        uint32_t unrelated=TS+CSTS_SIGNALLED+4;
+        int irrelevant=nx_ppu_signal_cas(unrelated,0,0x80000000u,4)&&
+            bit(CSTS_SIGNALLED,32)&&broadcasts()==before&&
+            nx_ppu_signal_cas(unrelated,0x80000000u,0,4)&&
+            !bit(CSTS_SIGNALLED,32)&&broadcasts()==before;
+        pass &= check("PPU_WAKE_UNRELATED_IGNORED",irrelevant);
+        if(!ppu_wake(ids[first],4))abort();
+#else
         spu_taskset_signal_task(TS,ids[first]);
+#endif
         if(!idle_wait(1))abort();
         pass &= check("POOL_INDEPENDENT_WAKE",spu_taskset_join(TS,0)==1&&
             marker_at(dst[first])&&match(dst[second],0xa5,16)&&
@@ -158,7 +199,11 @@ static int pool_test(size_t n){
 #ifdef NX_TASKSET_PARKED_DIAGNOSTIC
         pass &= check("PARKED_SINGLE_REMAINS",nx_parked_verify(TS,TASK,POOL_OTHER,1u<<second));
 #endif
+#ifdef NX_TASKSET_PPU_WAKE_DIAGNOSTIC
+        if(!ppu_wake(ids[second],8))abort();
+#else
         spu_taskset_signal_task(TS,ids[second]);
+#endif
         if(!idle_wait(2))abort();
         pass &= check("POOL_ROUND_JOIN",spu_taskset_join(TS,0)==0&&
             public_join()==0&&__atomic_load_n(&done,__ATOMIC_ACQUIRE)==4);
@@ -182,6 +227,12 @@ static int pool_test(size_t n){
     unsigned starts=__atomic_load_n(&pool_starts,__ATOMIC_ACQUIRE);
     unsigned reuses=__atomic_load_n(&pool_reuses,__ATOMIC_ACQUIRE);
     ok &= check("POOL_REUSE_COUNTS",starts==2&&reuses==6);
+#ifdef NX_TASKSET_PPU_WAKE_DIAGNOSTIC
+    unsigned wakes=broadcasts(),timeouts=__atomic_load_n(&ppu_wait_timeouts,__ATOMIC_ACQUIRE);
+    unsigned wake_errors=__atomic_load_n(&ppu_wake_errors,__ATOMIC_ACQUIRE);
+    ok &= check("PPU_WAKE_COUNTS",wakes==8&&timeouts==0&&wake_errors==0);
+    printf("PPU_WAKE_BROADCASTS=%u WAIT_TIMEOUTS=%u WAKE_ERRORS=%u\n",wakes,timeouts,wake_errors);
+#endif
     int drained=nx_async_pool_drain_idle();
     if(!until(&done,4+starts))abort();
     ok &= check("POOL_DRAIN",drained==2&&spu_async_pool_idle()==0&&
@@ -309,6 +360,10 @@ int nx_async_taskset_test(void){
 #endif
 #ifdef NX_TASKSET_POOL_DIAGNOSTIC
     setenv("SPU_ASYNC_POOL","1",1);
+#ifdef NX_TASKSET_PPU_WAKE_DIAGNOSTIC
+    unsetenv("PPU_RESV_OFF");
+    if(setenv("SPU_PPU_SIGNAL_WAKE","1",1))return 0;
+#endif
     if(!pool_test(n))return 0;
 #endif
     unsigned errors=nx_scheduler_log_failures();

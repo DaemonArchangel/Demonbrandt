@@ -18,6 +18,7 @@ p.add_argument("--taskset-async",action="store_true")
 p.add_argument("--taskset-lifetime",action="store_true")
 p.add_argument("--taskset-pool",action="store_true")
 p.add_argument("--taskset-parked",action="store_true")
+p.add_argument("--taskset-ppu-wake",action="store_true")
 a=p.parse_args()
 if a.scheduler and not a.boot:p.error("--scheduler requires --boot")
 if a.checked_hle and not a.boot:p.error("--checked-hle requires --boot")
@@ -30,6 +31,7 @@ if a.taskset_async and (not a.boot or a.scheduler or a.queue_peer or a.taskset):
 if a.taskset_lifetime and not a.taskset_async:p.error("--taskset-lifetime requires --taskset-async")
 if a.taskset_pool and not a.taskset_lifetime:p.error("--taskset-pool requires --taskset-lifetime")
 if a.taskset_parked and not a.taskset_pool:p.error("--taskset-parked requires --taskset-pool")
+if a.taskset_ppu_wake and not a.taskset_parked:p.error("--taskset-ppu-wake requires --taskset-parked")
 root=a.root.resolve();base=a.baseline.resolve();out=a.out.resolve()
 out.mkdir(parents=True,exist_ok=True)
 repo=pathlib.Path(__file__).resolve().parents[2]
@@ -64,6 +66,7 @@ if a.taskset_async:common += ["-DNX_TASKSET_ASYNC_DIAGNOSTIC=1","-I"+str(root/"n
 if a.taskset_lifetime:common += ["-DNX_TASKSET_LIFETIME_DIAGNOSTIC=1"]
 if a.taskset_pool:common += ["-DNX_TASKSET_POOL_DIAGNOSTIC=1"]
 if a.taskset_parked:common += ["-DNX_TASKSET_PARKED_DIAGNOSTIC=1"]
+if a.taskset_ppu_wake:common += ["-DNX_TASKSET_PPU_WAKE_DIAGNOSTIC=1"]
 # Match the upstream non-split, no-decrypt, no optional renderer/media/UPnP
 # source collection. Platform-dependent failures are intentionally reported.
 paths=set()
