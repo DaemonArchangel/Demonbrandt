@@ -18,6 +18,7 @@ FINAL = {
     17: "M2C17_TASKSET_PPU_WAKE_RESULT",
     18: "M2C18_TASKSET_PPU_LIFTED_RESULT",
     19: "M2C19_TASKSET_SPU_WAKE_RESULT",
+    20: "M2C20_COMPUTE_RESULT",
 }
 COMMON = "FIXTURE_WRITE QUEUE_MAPPED QUEUE_OWN_ROUTE LF_INIT LF_REINIT LF_INVALID_INIT Q_INIT Q_INVALID_INIT LF_BAD_ARGS Q_BAD_ARGS LF_FIFO_FULL_WRAP Q_FIFO_EMPTY_WRAP QUEUE_STATS SPURS_QUEUES"
 LIFETIME = "LIFETIME_QUEUED_VISIBLE LIFETIME_PUBLIC_JOIN_BUSY LIFETIME_SHUTDOWN_STILL_PENDING LIFETIME_STALE_NEVER_RAN LIFETIME_PUBLIC_JOIN_EMPTY LIFETIME_SENTINELS LIFETIME_LAUNCH_ROLLBACK"
@@ -61,11 +62,14 @@ def expected(m):
             add("LIFTED_PPU_32 LIFTED_PPU_64", 4)
             add("LIFTED_PPU_COUNTS")
             summaries += ["LIFTED_PPU_COMMITS=8 WRONG_RESERVATIONS=8"]
-        if m >= 19:
+        if m == 19:
             add("SPU_WAKE_INITIAL SPU_WAKE_COUNTS")
             add("SPU_WAKE_PARKED SPU_WAKE_UNRELATED SPU_WAKE_TARGET", 4)
             summaries += ["SPU_WAKE_ROUNDS=4/4 MFC_COMMITS=8 BROADCASTS=4 WAIT_TIMEOUTS=0 WAKE_ERRORS=0"]
-        workers = 3 if m == 13 else 4 if m == 14 else 10 if m >= 19 else 6
+        if m == 20:
+            add("COMPUTE_MAPPED SPU_COMPUTE")
+            summaries += ["COMPUTE_ROUNDS=4/4 LEAVES=16 VECTOR_OPS=15360000 DMA_BYTES=2048"]
+        workers = 3 if m == 13 else 4 if m == 14 else 10 if m == 19 else 6
         summaries += [f"ASYNC_ROUNDS=3/3 WORKERS={workers} LOG_ERRORS=0"]
     summaries += ["VM_SHUTDOWN=PASS FIXTURE_REMOVE=PASS boot_rc=0", FINAL[m] + "=PASS"]
     checks.update(summaries)
@@ -98,10 +102,10 @@ def validate(m, stdout, stderr):
     if len(lines) < 2 or lines[-2] != "VM_SHUTDOWN=PASS FIXTURE_REMOVE=PASS boot_rc=0":
         errors.append("cleanup line missing immediately before terminal marker")
     for line in lines:
-        if re.search(r"(?:=|\s)FAIL(?:\s|$)", line) or re.search(r"\b(?:ASYNC_WORKER_TIMEOUT|CONFLICT_GATE_TIMEOUT|EVENT_GATE_TIMEOUT)\b", line):
+        if re.search(r"(?:=|\s)FAIL(?:\s|$)", line) or re.search(r"\b(?:ASYNC_WORKER_TIMEOUT|CONFLICT_GATE_TIMEOUT|EVENT_GATE_TIMEOUT|COMPUTE_GATE_TIMEOUT)\b", line):
             errors.append("failure record: " + line[:240])
     for line in errlines:
-        if re.search(r"\b(?:CONFLICT_GATE_TIMEOUT|EVENT_GATE_TIMEOUT|ASYNC_WORKER_TIMEOUT)\b", line):
+        if re.search(r"\b(?:CONFLICT_GATE_TIMEOUT|EVENT_GATE_TIMEOUT|COMPUTE_GATE_TIMEOUT|ASYNC_WORKER_TIMEOUT)\b", line):
             errors.append("stderr gate timeout: " + line[:240])
     def ordered(pattern, wanted, label):
         matches = [re.fullmatch(pattern, line) for line in lines]
@@ -130,11 +134,88 @@ def validate(m, stdout, stderr):
                 line = f"POOL_ROUND={i} starts=2 reuses={2*i} idle=2 PASS"
                 if counts[line] != 1:
                     errors.append("pool reuse progression: " + line)
-    if m >= 19:
+    if m == 19:
         ordered(r"SPU_WAKE_ROUND=(\d+) PASS", list(range(4)), "SPU wake rounds")
-    return {"milestone": f"M2c{m}", "result": "FAIL" if errors else "PASS",
+    profile = None
+    if m == 20:
+        profile = compute_profile(lines, errors)
+    result = {"milestone": f"M2c{m}", "result": "FAIL" if errors else "PASS",
             "logs": info, "errors": errors,
             "scope": "Log consistency only; does not attest hardware, clocks, NRO identity, or runtime correctness outside the fixture."}
+    if profile is not None and not errors:
+        result["compute_profile"] = profile
+    return result
+
+def compute_profile(lines, errors):
+    """Check exactly the current M2c20 formats and arithmetic invariants."""
+    pairs, rounds, totals, events = {}, {}, [], []
+    for line in lines:
+        if line.startswith("COMPUTE_PAIR "):
+            m = re.fullmatch(r"COMPUTE_PAIR round=(\d+) mode=(serial|parallel) worker0_ns=(\d+) worker1_ns=(\d+) PASS", line)
+            if not m:
+                errors.append("malformed compute pair")
+                continue
+            i, mode, a, b = m.groups()
+            key = (int(i), mode)
+            if key in pairs:
+                errors.append("duplicate compute pair: " + str(key))
+            pairs[key] = int(a), int(b)
+            events.append(("pair", *key))
+        elif line.startswith("COMPUTE_ROUND="):
+            m = re.fullmatch(r"COMPUTE_ROUND=(\d+) serial_ns=(\d+) parallel_ns=(\d+) overlap_ns=(\d+) PASS", line)
+            if not m:
+                errors.append("malformed compute round")
+                continue
+            i, s, p, o = map(int, m.groups())
+            if i in rounds:
+                errors.append("duplicate compute round")
+            rounds[i] = s, p, o
+            events.append(("round", i))
+        elif line.startswith("COMPUTE_PROFILE "):
+            m = re.fullmatch(r"COMPUTE_PROFILE serial_ns=(\d+) parallel_ns=(\d+) overlap_rounds=(\d+)/4", line)
+            if not m:
+                errors.append("malformed compute aggregate")
+                continue
+            totals.append(tuple(map(int, m.groups())))
+            events.append(("aggregate",))
+    want = []
+    for i in range(4):
+        modes = ("serial", "parallel") if i % 2 == 0 else ("parallel", "serial")
+        want.extend(("pair", i, mode) for mode in modes)
+        want.append(("round", i))
+    want.append(("aggregate",))
+    if events != want:
+        errors.append("compute records missing, duplicated, foreign or out of order")
+        return None
+    for i in range(4):
+        s, p, o = rounds[i]
+        sa, sb = pairs[i, "serial"]
+        pa, pb = pairs[i, "parallel"]
+        if min(sa, sb, pa, pb, s, p) <= 0 or s != sa + sb:
+            errors.append(f"round {i}: invalid serial durations")
+        # Envelope is at least the longer worker interval. When overlapping,
+        # union length = sum - overlap. With no overlap a gap is possible.
+        if p < max(pa, pb) or not 0 <= o <= min(pa, pb):
+            errors.append(f"round {i}: impossible parallel envelope or overlap")
+        if (o and p != pa + pb - o) or (not o and p < pa + pb):
+            errors.append(f"round {i}: inconsistent interval arithmetic")
+    s = sum(r[0] for r in rounds.values())
+    p = sum(r[1] for r in rounds.values())
+    o = sum(r[2] > 0 for r in rounds.values())
+    if totals != [(s, p, o)]:
+        errors.append("compute aggregate does not match rounds")
+    if errors:
+        return None
+    # Each mode executes eight leaves, 960000 vector ops per leaf.
+    # These are wrapper-inclusive effective rates, not peak CPU throughput.
+    return {"serial_ns": s, "parallel_ns": p, "overlap_rounds": o,
+            "serial_to_parallel_ratio": s / p,
+            "serial_vector_ops_per_second": 7680000 * 1e9 / s,
+            "parallel_vector_ops_per_second": 7680000 * 1e9 / p,
+            "rounds": [{"round": i, "serial_ns": r[0], "parallel_ns": r[1],
+                        "overlap_ns": r[2], "ratio": r[0] / r[1]}
+                       for i, r in sorted(rounds.items())],
+            "scope": "Synthetic wrapper-inclusive intervals; overlap is not proof of simultaneous physical-core execution."}
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)

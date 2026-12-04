@@ -20,8 +20,15 @@ def fixture(m):
         lines += [f"ASYNC_ROUND mode={i} waits={i} completed={i+1} PASS" for i in range(3)]
         if m >= 15:
             lines += [f"POOL_ROUND={i} starts=2 reuses={i*2} idle=2 PASS" for i in range(4)]
-    if m >= 19:
+    if m == 19:
         lines += [f"SPU_WAKE_ROUND={i} PASS" for i in range(4)]
+    if m == 20:
+        for i in range(4):
+            pair_s = f"COMPUTE_PAIR round={i} mode=serial worker0_ns=100 worker1_ns=120 PASS"
+            pair_p = f"COMPUTE_PAIR round={i} mode=parallel worker0_ns=110 worker1_ns=130 PASS"
+            lines += [pair_s, pair_p] if i % 2 == 0 else [pair_p, pair_s]
+            lines += [f"COMPUTE_ROUND={i} serial_ns=220 parallel_ns=150 overlap_ns=90 PASS"]
+        lines += ["COMPUTE_PROFILE serial_ns=880 parallel_ns=600 overlap_rounds=4/4"]
     return ("\n".join(lines+end)+"\n").encode(), err
 
 class ValidationTests(unittest.TestCase):
@@ -61,6 +68,26 @@ class ValidationTests(unittest.TestCase):
     def test_spu_extra_broadcast(self):
         out,err=fixture(19)
         self.assertEqual(validate(19,out.replace(b"MFC_COMMITS=8 BROADCASTS=4",b"MFC_COMMITS=8 BROADCASTS=5"),err)["result"],"FAIL")
+    def test_compute_metrics(self):
+        result = validate(20, *fixture(20))
+        self.assertAlmostEqual(result["compute_profile"]["serial_to_parallel_ratio"], 880/600)
+    def test_compute_bad_overlap(self):
+        out,err=fixture(20)
+        self.assertEqual(validate(20,out.replace(b"overlap_ns=90",b"overlap_ns=91",1),err)["result"],"FAIL")
+    def test_compute_bad_aggregate(self):
+        out,err=fixture(20)
+        self.assertEqual(validate(20,out.replace(b"serial_ns=880",b"serial_ns=881"),err)["result"],"FAIL")
+    def test_compute_missing_pair(self):
+        out,err=fixture(20)
+        self.assertEqual(validate(20,out.replace(b"COMPUTE_PAIR round=0 mode=serial worker0_ns=100 worker1_ns=120 PASS\n",b""),err)["result"],"FAIL")
+    def test_compute_no_overlap_valid(self):
+        out,err=fixture(20)
+        out=out.replace(b"parallel_ns=150 overlap_ns=90",b"parallel_ns=250 overlap_ns=0")
+        out=out.replace(b"parallel_ns=600 overlap_rounds=4/4",b"parallel_ns=1000 overlap_rounds=0/4")
+        self.assertEqual(validate(20,out,err)["result"],"PASS")
+    def test_compute_reject_zero(self):
+        out,err=fixture(20)
+        self.assertEqual(validate(20,out.replace(b"worker0_ns=100",b"worker0_ns=0",1),err)["result"],"FAIL")
     def test_wrong_order(self):
         out,err=fixture(12)
         self.assertEqual(validate(12,out.replace(b"TASK_LEAF id=127 ",b"TASK_LEAF id=0 "),err)["result"],"FAIL")
