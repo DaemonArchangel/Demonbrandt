@@ -1,0 +1,22 @@
+name: Demonbrandt Switch log validation tests
+on:
+  push:
+    paths:
+      - 'switch/validation/**'
+      - '.github/workflows/demonbrandt-log-validation.yml'
+  pull_request:
+    paths:
+      - 'switch/validation/**'
+      - '.github/workflows/demonbrandt-log-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate host-side checker using synthetic records
+        run: python3 -m unittest discover -s switch/validation -v
