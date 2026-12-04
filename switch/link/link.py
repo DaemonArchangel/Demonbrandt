@@ -19,6 +19,7 @@ p.add_argument("--taskset-lifetime",action="store_true")
 p.add_argument("--taskset-pool",action="store_true")
 p.add_argument("--taskset-parked",action="store_true")
 p.add_argument("--taskset-ppu-wake",action="store_true")
+p.add_argument("--taskset-ppu-lifted",action="store_true")
 a=p.parse_args()
 if a.scheduler and not a.boot:p.error("--scheduler requires --boot")
 if a.checked_hle and not a.boot:p.error("--checked-hle requires --boot")
@@ -32,6 +33,7 @@ if a.taskset_lifetime and not a.taskset_async:p.error("--taskset-lifetime requir
 if a.taskset_pool and not a.taskset_lifetime:p.error("--taskset-pool requires --taskset-lifetime")
 if a.taskset_parked and not a.taskset_pool:p.error("--taskset-parked requires --taskset-pool")
 if a.taskset_ppu_wake and not a.taskset_parked:p.error("--taskset-ppu-wake requires --taskset-parked")
+if a.taskset_ppu_lifted and not a.taskset_ppu_wake:p.error("--taskset-ppu-lifted requires --taskset-ppu-wake")
 root=a.root.resolve();base=a.baseline.resolve();out=a.out.resolve()
 out.mkdir(parents=True,exist_ok=True)
 repo=pathlib.Path(__file__).resolve().parents[2]
@@ -67,6 +69,7 @@ if a.taskset_lifetime:common += ["-DNX_TASKSET_LIFETIME_DIAGNOSTIC=1"]
 if a.taskset_pool:common += ["-DNX_TASKSET_POOL_DIAGNOSTIC=1"]
 if a.taskset_parked:common += ["-DNX_TASKSET_PARKED_DIAGNOSTIC=1"]
 if a.taskset_ppu_wake:common += ["-DNX_TASKSET_PPU_WAKE_DIAGNOSTIC=1"]
+if a.taskset_ppu_lifted:common += ["-DNX_TASKSET_PPU_LIFTED_DIAGNOSTIC=1"]
 # Match the upstream non-split, no-decrypt, no optional renderer/media/UPnP
 # source collection. Platform-dependent failures are intentionally reported.
 paths=set()
@@ -94,9 +97,22 @@ if a.boot:
            0x3c600001,0x38800200,0x3960015c,0x44000002,0x3ca00020,
            0x90650014,0x38c01234,0x90c1fff0,0x80e1fff0,0x90e50018,
            0x38c05678,0x90c5001c,0x4e800020]
+funcs=[{"start":0x10000,"end":0x10000+4*len(words)}]
+if a.taskset_ppu_lifted:
+    # Original PPC64 leaves: r3=store EA, r4=new value, r5=load EA.
+    # Use r6 for loaded value; real CR0.EQ and reservation reset are observed.
+    # X-form opcode31, XO 20/84 for lwarx/ldarx and 150/214 for stwcx./stdcx.
+    def x(rt,ra,rb,xo,rc=0):
+        return (31<<26)|(rt<<21)|(ra<<16)|(rb<<11)|(xo<<1)|rc
+    for ea,load,store in [(0x10080,20,150),(0x10090,84,214)]:
+        assert 0x10000+len(words)*4<=ea
+        words.extend([0x60000000]*((ea-0x10000)//4-len(words)))
+        words.extend([x(6,0,5,load),x(4,0,3,store,1),0x4e800020])
+        funcs.append({"start":ea,"end":ea+12})
 code=struct.pack(">"+"I"*len(words),*words)
+assert not a.boot or len(code)<=0x100
 raw.write_bytes(code)
-(gen/"functions.json").write_text(json.dumps([{"start":0x10000,"end":0x10000+len(code)}]))
+(gen/"functions.json").write_text(json.dumps(funcs))
 if a.boot:
     image=bytearray(0x208);image[:7]=b"\x7fELF\x02\x02\x01"
     struct.pack_into(">HHIQQQIHHHHHH",image,16,2,21,1,0x200000,64,0,0,64,56,2,0,0,0)
@@ -120,6 +136,10 @@ for name,cmd in [
     ("nids",[sys.executable,root/"tools/gen_hle_nids.py","--all","--out",gen/"hle_nid_table.cpp"])]:
     rc,body=command(cmd,out/(name+".log"))
     if rc:print(body,flush=True);raise SystemExit(rc)
+if a.taskset_ppu_lifted:
+    lifted=(gen/"ppu_recomp.cpp").read_text()
+    for token in ("func_00010080", "func_00010090", "ppu_stwcx32(", "ppu_stdcx64(", "ctx->reserve_value", "ctx->crf[0]"):
+        assert token in lifted,token
 # Actual adapter and generated code are direct link inputs.
 direct=[("nx_vm",repo/"switch/vm/nx_vm.cpp"),("nx_dma_range",repo/"switch/spu/dma_range.cpp"),
         ("generated_ppu",gen/"ppu_recomp.cpp"),("generated_hle",gen/"hle_nid_table.cpp"),

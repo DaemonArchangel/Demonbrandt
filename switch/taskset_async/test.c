@@ -28,6 +28,10 @@ static unsigned pool_active,pool_starts,pool_reuses,pool_waits[2];
 #ifdef NX_TASKSET_PPU_WAKE_DIAGNOSTIC
 static unsigned ppu_broadcasts,ppu_wake_errors,ppu_wait_timeouts;
 extern int nx_ppu_signal_cas(uint32_t,uint64_t,uint64_t,unsigned);
+#ifdef NX_TASKSET_PPU_LIFTED_DIAGNOSTIC
+static unsigned lifted_successes,lifted_rejections;
+extern int nx_ppu_lifted_signal(uint32_t,uint32_t,uint64_t,unsigned,uint64_t,int);
+#endif
 #endif
 #ifdef NX_TASKSET_PARKED_DIAGNOSTIC
 static unsigned park_arrived;
@@ -125,7 +129,21 @@ static int ppu_wake(unsigned id,unsigned width){
     // The target word starts clear. Deliberately mismatched expected value
     // must neither change guest state nor notify. Real CAS then publishes it.
     int failed=!nx_ppu_signal_cas(ea,mask,mask,width)&&!bit(CSTS_SIGNALLED,id)&&broadcasts()==before;
+#ifdef NX_TASKSET_PPU_LIFTED_DIAGNOSTIC
+    // Load-reserve a different mapped word in the same signal bitset.
+    // The generated conditional store must reject this address mismatch,
+    // reset its reservation, and report CR0.EQ=0 without notifying.
+    uint32_t wrong=TS+CSTS_SIGNALLED+(ea==TS+CSTS_SIGNALLED?8:0);
+    int rejected=nx_ppu_lifted_signal(ea,wrong,mask,width,0,0)&&
+        !bit(CSTS_SIGNALLED,id)&&broadcasts()==before;
+    if(rejected)++lifted_rejections;
+    if(!check("LIFTED_PPU_WRONG_RESERVATION",rejected))return 0;
+    int success=nx_ppu_lifted_signal(ea,ea,mask,width,0,1)&&broadcasts()==before+1;
+    if(success)++lifted_successes;
+    if(!check(width==4?"LIFTED_PPU_32":"LIFTED_PPU_64",success))return 0;
+#else
     int success=nx_ppu_signal_cas(ea,0,mask,width)&&broadcasts()==before+1;
+#endif
     return check(width==4?"PPU_WAKE_32":"PPU_WAKE_64",failed&&success);
 }
 #endif
@@ -232,6 +250,10 @@ static int pool_test(size_t n){
     unsigned wake_errors=__atomic_load_n(&ppu_wake_errors,__ATOMIC_ACQUIRE);
     ok &= check("PPU_WAKE_COUNTS",wakes==8&&timeouts==0&&wake_errors==0);
     printf("PPU_WAKE_BROADCASTS=%u WAIT_TIMEOUTS=%u WAKE_ERRORS=%u\n",wakes,timeouts,wake_errors);
+#ifdef NX_TASKSET_PPU_LIFTED_DIAGNOSTIC
+    ok &= check("LIFTED_PPU_COUNTS",lifted_successes==8&&lifted_rejections==8);
+    printf("LIFTED_PPU_COMMITS=%u WRONG_RESERVATIONS=%u\n",lifted_successes,lifted_rejections);
+#endif
 #endif
     int drained=nx_async_pool_drain_idle();
     if(!until(&done,4+starts))abort();

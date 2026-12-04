@@ -50,6 +50,12 @@ class ValidationTests(unittest.TestCase):
     def test_reuse_progression(self):
         out,err=fixture(16)
         self.assertEqual(validate(16,out.replace(b"reuses=4 idle=2",b"reuses=3 idle=2"),err)["result"],"FAIL")
+    def test_missing_lifted_rejection(self):
+        out,err=fixture(18)
+        self.assertEqual(validate(18,out.replace(b"LIFTED_PPU_WRONG_RESERVATION=PASS\n",b"",1),err)["result"],"FAIL")
+    def test_ppu_timeout(self):
+        out,err=fixture(17)
+        self.assertEqual(validate(17,out.replace(b"WAIT_TIMEOUTS=0",b"WAIT_TIMEOUTS=1"),err)["result"],"FAIL")
     def test_wrong_order(self):
         out,err=fixture(12)
         self.assertEqual(validate(12,out.replace(b"TASK_LEAF id=127 ",b"TASK_LEAF id=0 "),err)["result"],"FAIL")
