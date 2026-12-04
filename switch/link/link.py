@@ -23,6 +23,7 @@ p.add_argument("--taskset-ppu-lifted",action="store_true")
 p.add_argument("--taskset-spu-wake",action="store_true")
 p.add_argument("--compute",action="store_true")
 p.add_argument("--compute-scale",action="store_true")
+p.add_argument("--compute-mixed",action="store_true")
 a=p.parse_args()
 if a.scheduler and not a.boot:p.error("--scheduler requires --boot")
 if a.checked_hle and not a.boot:p.error("--checked-hle requires --boot")
@@ -40,6 +41,7 @@ if a.taskset_ppu_lifted and not a.taskset_ppu_wake:p.error("--taskset-ppu-lifted
 if a.taskset_spu_wake and not a.taskset_ppu_lifted:p.error("--taskset-spu-wake requires --taskset-ppu-lifted")
 if a.compute and (not a.taskset_ppu_lifted or a.taskset_spu_wake):p.error("--compute requires --taskset-ppu-lifted and excludes --taskset-spu-wake")
 if a.compute_scale and not a.compute:p.error("--compute-scale requires --compute")
+if a.compute_mixed and not a.compute_scale:p.error("--compute-mixed requires --compute-scale")
 root=a.root.resolve();base=a.baseline.resolve();out=a.out.resolve()
 out.mkdir(parents=True,exist_ok=True)
 repo=pathlib.Path(__file__).resolve().parents[2]
@@ -79,6 +81,7 @@ if a.taskset_ppu_lifted:common += ["-DNX_TASKSET_PPU_LIFTED_DIAGNOSTIC=1"]
 if a.taskset_spu_wake:common += ["-DNX_TASKSET_SPU_WAKE_DIAGNOSTIC=1"]
 if a.compute:common += ["-DNX_COMPUTE_DIAGNOSTIC=1"]
 if a.compute_scale:common += ["-DNX_COMPUTE_SCALE_DIAGNOSTIC=1"]
+if a.compute_mixed:common += ["-DNX_COMPUTE_MIXED_DIAGNOSTIC=1"]
 # Match the upstream non-split, no-decrypt, no optional renderer/media/UPnP
 # source collection. Platform-dependent failures are intentionally reported.
 paths=set()
@@ -118,6 +121,16 @@ if a.taskset_ppu_lifted:
         words.extend([0x60000000]*((ea-0x10000)//4-len(words)))
         words.extend([x(6,0,5,load),x(4,0,3,store,1),0x4e800020])
         funcs.append({"start":ea,"end":ea+12})
+if a.compute_mixed:
+    # Original PPC64 arithmetic leaf: four unsigned 64-bit accumulators,
+    # r8 loop count supplied by caller. No guest memory access or syscalls.
+    ea=0x100a0
+    assert 0x10000+len(words)*4<=ea
+    words.extend([0x60000000]*((ea-0x10000)//4-len(words)))
+    leaf=[x(4,4,5,266),x(5,5,4,316),x(6,6,7,266),x(7,7,6,316),
+          0x3908ffff,0x2c080000,0x4082ffe8,0x4e800020]
+    words.extend(leaf)
+    funcs.append({"start":ea,"end":ea+4*len(leaf)})
 code=struct.pack(">"+"I"*len(words),*words)
 assert not a.boot or len(code)<=0x100
 raw.write_bytes(code)
@@ -148,6 +161,10 @@ for name,cmd in [
 if a.taskset_ppu_lifted:
     lifted=(gen/"ppu_recomp.cpp").read_text()
     for token in ("func_00010080", "func_00010090", "ppu_stwcx32(", "ppu_stdcx64(", "ctx->reserve_value", "ctx->crf[0]"):
+        assert token in lifted,token
+if a.compute_mixed:
+    lifted=(gen/"ppu_recomp.cpp").read_text()
+    for token in ("func_000100a0","ctx->gpr[4]","ctx->gpr[8]","ctx->crf[0]"):
         assert token in lifted,token
 # Actual adapter and generated code are direct link inputs.
 direct=[("nx_vm",repo/"switch/vm/nx_vm.cpp"),("nx_dma_range",repo/"switch/spu/dma_range.cpp"),

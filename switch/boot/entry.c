@@ -11,6 +11,9 @@ extern int nx_synthetic_cleanup(void);
 extern int nx_compute_test(void);
 #ifdef NX_COMPUTE_SCALE_DIAGNOSTIC
 extern int nx_compute_scale_test(void);
+#ifdef NX_COMPUTE_MIXED_DIAGNOSTIC
+extern int nx_compute_mixed_test(void);
+#endif
 #endif
 #endif
 #ifdef NX_TASKSET_ASYNC_DIAGNOSTIC
@@ -100,6 +103,11 @@ int main(void)
     int scale_ok=rc==0&&nx_compute_scale_test();
     printf("SPU_COMPUTE_SCALE=%s\n",scale_ok?"PASS":"FAIL");
     if(!scale_ok)rc=1;
+#ifdef NX_COMPUTE_MIXED_DIAGNOSTIC
+    int mixed_ok=rc==0&&nx_compute_mixed_test();
+    printf("SPU_COMPUTE_MIXED=%s\n",mixed_ok?"PASS":"FAIL");
+    if(!mixed_ok)rc=1;
+#endif
 #endif
 #endif
     int clean=nx_synthetic_cleanup();
@@ -108,7 +116,9 @@ int main(void)
     if(!nx_event_log_integrity())rc=1;
 #endif
     printf("VM_SHUTDOWN=%s FIXTURE_REMOVE=%s boot_rc=%d\n",clean?"PASS":"FAIL",removed?"PASS":"FAIL",rc);
-#if defined(NX_COMPUTE_SCALE_DIAGNOSTIC)
+#if defined(NX_COMPUTE_MIXED_DIAGNOSTIC)
+    printf("M2C22_COMPUTE_MIXED_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
+#elif defined(NX_COMPUTE_SCALE_DIAGNOSTIC)
     printf("M2C21_COMPUTE_SCALE_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
 #elif defined(NX_COMPUTE_DIAGNOSTIC)
     printf("M2C20_COMPUTE_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");

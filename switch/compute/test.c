@@ -202,3 +202,75 @@ int nx_compute_scale_test(void){
     return 1;
 }
 #endif
+
+#ifdef NX_COMPUTE_MIXED_DIAGNOSTIC
+/* Main-thread PPU work competing with two or three SPU workers.
+ * Modes: PPU only; 2 SPUs only; 3 SPUs only; PPU+2; PPU+3.
+ * Same seed per round, same leaf/count, rotate mode order. */
+enum { PPC_ITER=4000000, MIX_ROUNDS=4 };
+extern int nx_ppu_compute(uint64_t*,uint32_t);
+static void ppu_seed(uint64_t v[4],unsigned round){
+    for(unsigned i=0;i<4;++i)
+        v[i]=UINT64_C(0x9e3779b97f4a7c15)*(i+1)^
+             (UINT64_C(0x123456789abcdef0)+round*UINT64_C(0x102030405));
+}
+static void ppu_reference(uint64_t v[4]){
+    for(unsigned i=0;i<PPC_ITER;++i){
+        v[0]+=v[1];v[1]^=v[0];v[2]+=v[3];v[3]^=v[2];
+    }
+}
+static int mixed_round(unsigned r,unsigned mode){
+    unsigned n=mode==0?0:(mode==1||mode==3?2:3);
+    int ppu=mode==0||mode>=3;
+    struct job j[3]={{.id=0,.ea=BASE+16},{.id=1,.ea=BASE+STRIDE+16},
+                     {.id=2,.ea=BASE+2*STRIDE+16}};
+    uint64_t v[4],expected[4];
+    ppu_seed(v,r);memcpy(expected,v,sizeof v);
+    for(unsigned i=0;i<n;++i)if(!prepare(&j[i],r))return 0;
+    pthread_attr_t attr;pthread_t threads[3];
+    if(pthread_attr_init(&attr)||pthread_attr_setstacksize(&attr,2*1024*1024))abort();
+    __atomic_store_n(&arrived,0,__ATOMIC_RELEASE);
+    __atomic_store_n(&release_workers,0,__ATOMIC_RELEASE);
+    for(unsigned i=0;i<n;++i)if(pthread_create(&threads[i],&attr,run,&j[i]))abort();
+    wait_for(&arrived,n);
+    uint64_t begin=now(),ps=0,pe=0;
+    __atomic_store_n(&release_workers,1,__ATOMIC_RELEASE);
+    int ok=1;
+    if(ppu){
+        ps=now();
+        ok=nx_ppu_compute(v,PPC_ITER);
+        pe=now();
+    }
+    for(unsigned i=0;i<n;++i)if(pthread_join(threads[i],NULL))abort();
+    pthread_attr_destroy(&attr);
+    uint64_t last=ppu?pe:begin;
+    if(ppu){
+        ppu_reference(expected);
+        ok &= !memcmp(v,expected,sizeof v)&&pe>ps;
+        printf("MIX_PPU round=%u mode=%u start_ns=%" PRIu64 " end_ns=%" PRIu64 " %s\n",
+            r,mode,ps-begin,pe-begin,ok?"PASS":"FAIL");
+    }
+    for(unsigned i=0;i<n;++i){
+        int pass=verify(&j[i],r);
+        ok &= pass;
+        if(j[i].end>last)last=j[i].end;
+        printf("MIX_SPU round=%u mode=%u id=%u start_ns=%" PRIu64 " end_ns=%" PRIu64 " %s\n",
+            r,mode,i,j[i].start-begin,j[i].end-begin,pass?"PASS":"FAIL");
+    }
+    printf("MIX_MODE round=%u mode=%u spu=%u ppu=%u elapsed_ns=%" PRIu64
+        " ppu_ns=%" PRIu64 " %s\n",r,mode,n,ppu,last-begin,pe-ps,ok?"PASS":"FAIL");
+    return ok;
+}
+int nx_compute_mixed_test(void){
+    int mapped=nx_dma_range_rw(BASE,3*STRIDE);
+    printf("MIX_MAPPED=%s\n",mapped?"PASS":"FAIL");
+    if(!mapped)return 0;
+    for(unsigned r=0;r<MIX_ROUNDS;++r){
+        for(unsigned step=0;step<5;++step)
+            if(!mixed_round(32+r,(r+step)%5))return 0;
+        printf("MIX_ROUND=%u PASS\n",32+r);
+    }
+    puts("MIX_ROUNDS=4/4 SPU_LEAVES=40 PPU_LEAVES=12 SPU_VECTOR_OPS=38400000 PPU_SCALAR_OPS=192000000");
+    return 1;
+}
+#endif
