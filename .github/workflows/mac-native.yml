@@ -11,18 +11,7 @@
 name: Mac native
 
 on:
-  push:
-    branches: [ master, 'feat/mac-native-*' ]
-  pull_request:
-    paths:
-      - 'port/**'
-      - 'ps3recomp.pin'
-      - '.github/workflows/mac-native.yml'
-      - 'tools/release/package.py'
-      - 'tools/release/macos_native_app.*'
-      - 'tools/release/tests/test_macos_native_app.py'
-      - 'scripts/game_build_desc.py'
-      - 'tools/setup/**'
+  # Switch fork: desktop native builds are manual or release-called.
   workflow_dispatch:
     inputs:
       runner:

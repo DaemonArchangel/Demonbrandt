@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   retry:
-    if: github.event.workflow_run.conclusion != 'success'
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.event != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:

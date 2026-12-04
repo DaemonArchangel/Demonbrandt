@@ -8,8 +8,9 @@ name: CI
 on:
   push:
     branches: [ master ]
-    paths-ignore: [ 'docs/**', '**.md' ]
+    paths-ignore: [ 'docs/**', '**.md', 'switch/**', '.github/workflows/demonbrandt-*.yml' ]
   pull_request:
+    paths-ignore: [ 'docs/**', '**.md', 'switch/**', '.github/workflows/demonbrandt-*.yml' ]
   workflow_dispatch:
 
 permissions:

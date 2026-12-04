@@ -11,8 +11,9 @@ name: Host exe
 on:
   push:
     branches: [ master ]
-    paths-ignore: [ 'docs/**', '**.md' ]
+    paths-ignore: [ 'docs/**', '**.md', 'switch/**', '.github/workflows/demonbrandt-*.yml' ]
   pull_request:
+    paths-ignore: [ 'docs/**', '**.md', 'switch/**', '.github/workflows/demonbrandt-*.yml' ]
   workflow_dispatch:
   workflow_call:   # release.yml: the exe of the player's zip, built from the tag
 
