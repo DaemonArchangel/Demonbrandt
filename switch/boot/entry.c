@@ -7,6 +7,9 @@ u32 __nx_applet_type=AppletType_Application;
 size_t __nx_heap_size=0;
 extern int nx_synthetic_boot_main(int argc,char** argv);
 extern int nx_synthetic_cleanup(void);
+#ifdef NX_TASKSET_DIAGNOSTIC
+extern int nx_taskset_test(void);
+#endif
 #ifdef NX_QUEUE_EVENTS_DIAGNOSTIC
 extern int nx_event_log_integrity(void);
 #endif
@@ -70,13 +73,20 @@ int main(void)
     printf("SPU_QUEUE_PEER=%s\n",peer_ok?"PASS":"FAIL");
     if(!peer_ok)rc=1;
 #endif
+#ifdef NX_TASKSET_DIAGNOSTIC
+    int taskset_ok=rc==0&&nx_taskset_test();
+    printf("SPURS_TASKSET=%s\n",taskset_ok?"PASS":"FAIL");
+    if(!taskset_ok)rc=1;
+#endif
     int clean=nx_synthetic_cleanup();
     int removed=remove(path)==0;
 #ifdef NX_QUEUE_EVENTS_DIAGNOSTIC
     if(!nx_event_log_integrity())rc=1;
 #endif
     printf("VM_SHUTDOWN=%s FIXTURE_REMOVE=%s boot_rc=%d\n",clean?"PASS":"FAIL",removed?"PASS":"FAIL",rc);
-#if defined(NX_QUEUE_CONTENTION_DIAGNOSTIC) && defined(NX_QUEUE_EVENTS_DIAGNOSTIC)
+#if defined(NX_TASKSET_DIAGNOSTIC)
+    printf("M2C12_TASKSET_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
+#elif defined(NX_QUEUE_CONTENTION_DIAGNOSTIC) && defined(NX_QUEUE_EVENTS_DIAGNOSTIC)
     printf("M2C11_QUEUE_COMBINED_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
 #elif defined(NX_QUEUE_CONTENTION_DIAGNOSTIC)
     printf("M2C10_QUEUE_CONTENTION_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
