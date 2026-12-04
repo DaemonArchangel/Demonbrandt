@@ -22,10 +22,25 @@ extern void spu_taskset_mark_running(uint32_t,uint32_t,int);
 extern void spu_taskset_signal_task(uint32_t,uint32_t);
 extern unsigned nx_scheduler_log_failures(void);
 static unsigned waits,done;
+#ifdef NX_TASKSET_POOL_DIAGNOSTIC
+#include "runtime/spu/spu_async_pool.h"
+static unsigned pool_active,pool_starts,pool_reuses,pool_waits[2];
+enum { POOL_OTHER=67, POOL_OUT=OUT+0x80 };
+int nx_async_pool_phase(void){return __atomic_load_n(&pool_active,__ATOMIC_ACQUIRE)!=0;}
+void nx_async_pool_worker_started(void){if(nx_async_pool_phase())__atomic_add_fetch(&pool_starts,1,__ATOMIC_RELEASE);}
+void nx_async_pool_worker_reused(void){if(nx_async_pool_phase())__atomic_add_fetch(&pool_reuses,1,__ATOMIC_RELEASE);}
+extern int nx_async_pool_drain_idle(void);
+#endif
 #ifdef NX_TASKSET_LIFETIME_DIAGNOSTIC
 static unsigned hold_start,start_seen,release_start,reject_launch;
 #endif
 void nx_async_wait_enter(uint32_t ts,uint32_t id){
+#ifdef NX_TASKSET_POOL_DIAGNOSTIC
+    if(ts==TS&&nx_async_pool_phase()){
+        if(id==TASK||id==POOL_OTHER)__atomic_add_fetch(&pool_waits[id==POOL_OTHER],1,__ATOMIC_RELEASE);
+        return;
+    }
+#endif
     if(ts==TS&&id==TASK)__atomic_add_fetch(&waits,1,__ATOMIC_RELEASE);
 }
 void nx_async_worker_done(void){__atomic_add_fetch(&done,1,__ATOMIC_RELEASE);}
@@ -57,13 +72,97 @@ static int match(uint32_t ea,unsigned char value,unsigned len){
     for(unsigned i=0;i<len;++i)if(b[i]!=value)return 0;
     return 1;
 }
-static int marker(void){
+static int marker_at(uint32_t ea){
     unsigned char b[16];
-    if(!nx_vm_copy_from_guest(b,OUT,16))return 0;
+    if(!nx_vm_copy_from_guest(b,ea,16))return 0;
     for(unsigned i=0;i<16;i+=4)if(b[i]!=0||b[i+1]!=0||b[i+2]!=0x12||b[i+3]!=0x34)return 0;
     return 1;
 }
+static int marker(void){return marker_at(OUT);}
 static int bit(unsigned off,unsigned id){return spurs_bitset_test(TS+off,id);}
+#ifdef NX_TASKSET_POOL_DIAGNOSTIC
+static int idle_wait(unsigned expected){
+    struct timespec delay={0,1000000};
+    for(unsigned i=0;i<4000;++i){
+        if(spu_async_pool_idle()==(int)expected)return 1;
+        nanosleep(&delay,NULL);
+    }
+    return 0;
+}
+static int pool_test(size_t n){
+    if(!check("POOL_MAPPED",nx_dma_range_rw(POOL_OUT-16,48)))return 0;
+    if(!check("POOL_INITIAL_EMPTY",spu_async_pool_idle()==0&&
+        spu_taskset_join(TS,0)==0&&__atomic_load_n(&done,__ATOMIC_ACQUIRE)==4))return 0;
+    __atomic_store_n(&pool_active,1,__ATOMIC_RELEASE);
+    unsigned rounds=0;
+    int ok=1;
+    for(unsigned round=0;round<4;++round){
+        // Both previous jobs are fully accounted and idle before reuse.
+        spu_taskset_shutdown(TS);
+        memset(vm_base+TS,0,0x2000);
+        spurs_taskset_init(TS,OWNER,0,0,CSTS_STRUCT_END,0,0);
+        spu_taskset_created(TS);
+        const unsigned ids[2]={TASK,POOL_OTHER};
+        const uint32_t dst[2]={OUT,POOL_OUT};
+        const uint32_t pattern[4]={0xffffffff,0xffffffff,0xffffffff,0xffffffff};
+        unsigned char buf[48];memset(buf,0xa5,sizeof buf);
+        for(unsigned j=0;j<2;++j){
+            const uint32_t args[4]={dst[j],0,0,0};
+            if(!nx_vm_copy_to_guest(dst[j]-16,buf,sizeof buf))abort();
+            spurs_taskset_add_task(TS,ids[j],ELF,0,args,pattern);
+            spu_taskset_mark_running(TS,ids[j],1);
+            __atomic_store_n(&pool_waits[j],0,__ATOMIC_RELEASE);
+        }
+        // Stagger entry to avoid conflating the independent parked-table
+        // insertion race with worker reuse. Both then remain concurrently
+        // alive and blocked in the actual condition-variable path.
+        for(unsigned j=0;j<2;++j){
+            spu_workload_set_dispatch_task(TS,ids[j]);
+            if(!spu_workload_dispatch_async(vm_base+ELF,(uint32_t)n,0))abort();
+            if(!until(&pool_waits[j],1))abort();
+        }
+        int pass=check("POOL_TWO_PARKED",spu_taskset_join(TS,0)==2&&
+            spu_async_pool_idle()==0&&match(OUT,0xa5,16)&&match(POOL_OUT,0xa5,16));
+        // Alternate release order, leaving the other worker parked.
+        unsigned first=round%2,second=1-first;
+        spu_taskset_signal_task(TS,ids[first]);
+        if(!idle_wait(1))abort();
+        pass &= check("POOL_INDEPENDENT_WAKE",spu_taskset_join(TS,0)==1&&
+            marker_at(dst[first])&&match(dst[second],0xa5,16)&&
+            !bit(CSTS_ENABLED,ids[first])&&bit(CSTS_ENABLED,ids[second])&&
+            !bit(CSTS_SIGNALLED,ids[first]));
+        spu_taskset_signal_task(TS,ids[second]);
+        if(!idle_wait(2))abort();
+        pass &= check("POOL_ROUND_JOIN",spu_taskset_join(TS,0)==0&&
+            public_join()==0&&__atomic_load_n(&done,__ATOMIC_ACQUIRE)==4);
+        for(unsigned j=0;j<2;++j){
+            pass &= marker_at(dst[j])&&match(dst[j]-16,0xa5,16)&&match(dst[j]+16,0xa5,16)&&
+                !bit(CSTS_ENABLED,ids[j])&&!bit(CSTS_READY,ids[j])&&
+                !bit(CSTS_PENDING_READY,ids[j])&&!bit(CSTS_SIGNALLED,ids[j]);
+        }
+        pass &= check("POOL_RESULT_STATE",pass);
+        printf("POOL_ROUND=%u starts=%u reuses=%u idle=%d %s\n",round,
+            __atomic_load_n(&pool_starts,__ATOMIC_ACQUIRE),
+            __atomic_load_n(&pool_reuses,__ATOMIC_ACQUIRE),spu_async_pool_idle(),pass?"PASS":"FAIL");
+        if(pass)++rounds;else {ok=0;break;}
+    }
+    // Single producer; all jobs joined and workers idle. Do not free guest
+    // memory before both detached workers finish their pool teardown.
+    if(spu_taskset_join(TS,0)!=0)abort();
+    unsigned starts=__atomic_load_n(&pool_starts,__ATOMIC_ACQUIRE);
+    unsigned reuses=__atomic_load_n(&pool_reuses,__ATOMIC_ACQUIRE);
+    ok &= check("POOL_REUSE_COUNTS",starts==2&&reuses==6);
+    int drained=nx_async_pool_drain_idle();
+    if(!until(&done,4+starts))abort();
+    ok &= check("POOL_DRAIN",drained==2&&spu_async_pool_idle()==0&&
+        __atomic_load_n(&done,__ATOMIC_ACQUIRE)==6&&public_join()==0);
+    __atomic_store_n(&pool_active,0,__ATOMIC_RELEASE);
+    spu_taskset_shutdown(TS);
+    printf("POOL_ROUNDS=%u/4 JOBS=%u NEW_WORKERS=%u REUSES=%u DRAINED=%d\n",
+        rounds,rounds*2,starts,reuses,drained);
+    return ok&&rounds==4;
+}
+#endif
 int nx_async_taskset_test(void){
     if(!check("ASYNC_MAPPED",nx_dma_range_rw(TS,0x2000)&&nx_dma_range_rw(ELF,0x1000)&&
         nx_dma_range_rw(OWNER,0x1000)&&nx_dma_range_rw(OUT-16,48)&&sizeof async_elf<=0x1000))return 0;
@@ -177,6 +276,10 @@ int nx_async_taskset_test(void){
     spu_taskset_shutdown(TS);
     if(!ok)return 0;
     printf("LIFETIME_QUEUED_CANCELS=1 LAUNCH_ROLLBACKS=1 WORKERS=4\n");
+#endif
+#ifdef NX_TASKSET_POOL_DIAGNOSTIC
+    setenv("SPU_ASYNC_POOL","1",1);
+    if(!pool_test(n))return 0;
 #endif
     unsigned errors=nx_scheduler_log_failures();
     printf("ASYNC_ROUNDS=%u/3 WORKERS=%u LOG_ERRORS=%u\n",successes,
