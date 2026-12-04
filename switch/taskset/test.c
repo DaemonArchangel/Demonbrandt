@@ -3,6 +3,7 @@
 #include "runtime/spu/spu_lifted_job.h"
 #include "runtime/spu/spu_workload.h"
 #include "nx_dma_range.h"
+#include "nx_vm.h"
 #include "taskset_fixture.h"
 #include <pthread.h>
 #include <stdio.h>
