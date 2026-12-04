@@ -92,7 +92,9 @@ int main(void)
     if(!nx_event_log_integrity())rc=1;
 #endif
     printf("VM_SHUTDOWN=%s FIXTURE_REMOVE=%s boot_rc=%d\n",clean?"PASS":"FAIL",removed?"PASS":"FAIL",rc);
-#if defined(NX_TASKSET_PPU_LIFTED_DIAGNOSTIC)
+#if defined(NX_TASKSET_SPU_WAKE_DIAGNOSTIC)
+    printf("M2C19_TASKSET_SPU_WAKE_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
+#elif defined(NX_TASKSET_PPU_LIFTED_DIAGNOSTIC)
     printf("M2C18_TASKSET_PPU_LIFTED_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
 #elif defined(NX_TASKSET_PPU_WAKE_DIAGNOSTIC)
     printf("M2C17_TASKSET_PPU_WAKE_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");

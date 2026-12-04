@@ -11,6 +11,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifdef NX_TASKSET_SPU_WAKE_DIAGNOSTIC
+#include <pthread.h>
+#include "runtime/spu/spu_lifted_job.h"
+static unsigned sender_active,sender_broadcasts,sender_errors,sender_timeouts;
+static unsigned char sender_ls[SPU_LS_SIZE];
+extern void spu_func_00001200(spu_context*);
+#endif
 enum {TS=0x00306000,ELF=0x00308000,OWNER=0x00309000,OUT=0x0030a100,TASK=3,OTHER=5};
 extern void spu_func_00001000(spu_context*);
 extern void spu_recomp_register(void);
@@ -49,6 +56,9 @@ void nx_ppu_signal_broadcast(uint32_t ea,int rc){
     else __atomic_add_fetch(&ppu_broadcasts,1,__ATOMIC_RELEASE);
 }
 void nx_ppu_signal_wait_timeout(void){
+#ifdef NX_TASKSET_SPU_WAKE_DIAGNOSTIC
+    if(__atomic_load_n(&sender_active,__ATOMIC_ACQUIRE))__atomic_add_fetch(&sender_timeouts,1,__ATOMIC_RELEASE);
+#endif
     if(nx_async_pool_phase())__atomic_add_fetch(&ppu_wait_timeouts,1,__ATOMIC_RELEASE);
 }
 #endif
@@ -266,6 +276,88 @@ static int pool_test(size_t n){
     return ok&&rounds==4;
 }
 #endif
+#ifdef NX_TASKSET_SPU_WAKE_DIAGNOSTIC
+void nx_spu_signal_broadcast(uint32_t line,int rc){
+    if(!__atomic_load_n(&sender_active,__ATOMIC_ACQUIRE))return;
+    if(line!=TS||rc)__atomic_add_fetch(&sender_errors,1,__ATOMIC_RELEASE);
+    else __atomic_add_fetch(&sender_broadcasts,1,__ATOMIC_RELEASE);
+}
+static void* sender_run(void* opaque){
+    (void)opaque;
+    // Actual lifted instructions with a separate SPU context and LS.
+    spu_run_lifted_job(spu_func_00001200,sender_ls,TS);
+    return NULL;
+}
+static int sender_commit(unsigned id){
+    memset(sender_ls,0,sizeof sender_ls);
+    sender_ls[0x200+id/8]=(unsigned char)(0x80u>>(id%8));
+    memset(sender_ls+0x300,0xa5,16);
+    pthread_t th;pthread_attr_t attr;
+    if(pthread_attr_init(&attr))return 0;
+    int rc=pthread_attr_setstacksize(&attr,2*1024*1024);
+    if(!rc)rc=pthread_create(&th,&attr,sender_run,NULL);
+    pthread_attr_destroy(&attr);
+    if(rc)return 0;
+    if(pthread_join(th,NULL))abort();
+    for(unsigned i=0;i<16;i+=4)
+        if(sender_ls[0x300+i]||sender_ls[0x301+i]||
+            sender_ls[0x302+i]!=0x12||sender_ls[0x303+i]!=0x34)return 0;
+    return 1;
+}
+static int sender_test(size_t n){
+    if(!check("SPU_WAKE_INITIAL",spu_taskset_join(TS,0)==0&&
+        __atomic_load_n(&done,__ATOMIC_ACQUIRE)==6&&nx_parked_verify(TS,TASK,POOL_OTHER,0)))return 0;
+    __atomic_store_n(&sender_active,1,__ATOMIC_RELEASE);
+    unsigned completed=0;
+    int ok=1;
+    for(unsigned i=0;i<4;++i){
+        spu_taskset_shutdown(TS);
+        memset(vm_base+TS,0,0x2000);
+        spurs_taskset_init(TS,OWNER,0,0,CSTS_STRUCT_END,0,0);
+        spu_taskset_created(TS);
+        const uint32_t args[4]={OUT,0,0,0},pattern[4]={0xffffffff,0xffffffff,0xffffffff,0xffffffff};
+        spurs_taskset_add_task(TS,TASK,ELF,0,args,pattern);
+        unsigned char buf[48];memset(buf,0xa5,sizeof buf);
+        if(!nx_vm_copy_to_guest(OUT-16,buf,sizeof buf))abort();
+        __atomic_store_n(&waits,0,__ATOMIC_RELEASE);
+        spu_taskset_mark_running(TS,TASK,1);
+        spu_workload_set_dispatch_task(TS,TASK);
+        if(!spu_workload_dispatch_async(vm_base+ELF,(uint32_t)n,0))abort();
+        if(!until(&waits,1))abort();
+        int pass=check("SPU_WAKE_PARKED",spu_taskset_join(TS,0)==1&&
+            nx_parked_verify(TS,TASK,POOL_OTHER,1)&&match(OUT,0xa5,16));
+        unsigned char before[128],after[128];
+        if(!nx_vm_copy_from_guest(before,TS,128))abort();
+        unsigned broadcasts_before=__atomic_load_n(&sender_broadcasts,__ATOMIC_ACQUIRE);
+        // Commit an unrelated signal bit using the real MFC engine.
+        if(!sender_commit(32))abort();
+        before[CSTS_SIGNALLED+4]^=0x80;
+        pass &= check("SPU_WAKE_UNRELATED",nx_vm_copy_from_guest(after,TS,128)&&
+            !memcmp(before,after,128)&&match(OUT,0xa5,16)&&
+            __atomic_load_n(&sender_broadcasts,__ATOMIC_ACQUIRE)==broadcasts_before);
+        // Same sender leaf now sets the actual receiver's signal bit.
+        if(!sender_commit(TASK))abort();
+        if(!until(&done,7+i))abort();
+        pass &= check("SPU_WAKE_TARGET",__atomic_load_n(&sender_broadcasts,__ATOMIC_ACQUIRE)==broadcasts_before+1&&
+            marker()&&match(OUT-16,0xa5,16)&&match(OUT+16,0xa5,16)&&
+            bit(CSTS_SIGNALLED,32)&&!bit(CSTS_SIGNALLED,TASK)&&
+            !bit(CSTS_ENABLED,TASK)&&!bit(CSTS_READY,TASK)&&!bit(CSTS_PENDING_READY,TASK)&&
+            spu_taskset_join(TS,0)==0&&nx_parked_verify(TS,TASK,POOL_OTHER,0));
+        printf("SPU_WAKE_ROUND=%u %s\n",i,pass?"PASS":"FAIL");
+        if(!pass){ok=0;break;}
+        ++completed;
+    }
+    spu_taskset_shutdown(TS);
+    __atomic_store_n(&sender_active,0,__ATOMIC_RELEASE);
+    unsigned wakes=__atomic_load_n(&sender_broadcasts,__ATOMIC_ACQUIRE);
+    unsigned errors=__atomic_load_n(&sender_errors,__ATOMIC_ACQUIRE);
+    unsigned timeouts=__atomic_load_n(&sender_timeouts,__ATOMIC_ACQUIRE);
+    ok &= check("SPU_WAKE_COUNTS",completed==4&&wakes==4&&errors==0&&timeouts==0);
+    printf("SPU_WAKE_ROUNDS=%u/4 MFC_COMMITS=%u BROADCASTS=%u WAIT_TIMEOUTS=%u WAKE_ERRORS=%u\n",
+        completed,completed*2,wakes,timeouts,errors);
+    return ok;
+}
+#endif
 int nx_async_taskset_test(void){
     if(!check("ASYNC_MAPPED",nx_dma_range_rw(TS,0x2000)&&nx_dma_range_rw(ELF,0x1000)&&
         nx_dma_range_rw(OWNER,0x1000)&&nx_dma_range_rw(OUT-16,48)&&sizeof async_elf<=0x1000))return 0;
@@ -387,6 +479,9 @@ int nx_async_taskset_test(void){
     if(setenv("SPU_PPU_SIGNAL_WAKE","1",1))return 0;
 #endif
     if(!pool_test(n))return 0;
+#ifdef NX_TASKSET_SPU_WAKE_DIAGNOSTIC
+    if(!sender_test(n))return 0;
+#endif
 #endif
     unsigned errors=nx_scheduler_log_failures();
     printf("ASYNC_ROUNDS=%u/3 WORKERS=%u LOG_ERRORS=%u\n",successes,

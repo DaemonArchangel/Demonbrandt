@@ -17,6 +17,7 @@ FINAL = {
     16: "M2C16_TASKSET_PARKED_RESULT",
     17: "M2C17_TASKSET_PPU_WAKE_RESULT",
     18: "M2C18_TASKSET_PPU_LIFTED_RESULT",
+    19: "M2C19_TASKSET_SPU_WAKE_RESULT",
 }
 COMMON = "FIXTURE_WRITE QUEUE_MAPPED QUEUE_OWN_ROUTE LF_INIT LF_REINIT LF_INVALID_INIT Q_INIT Q_INVALID_INIT LF_BAD_ARGS Q_BAD_ARGS LF_FIFO_FULL_WRAP Q_FIFO_EMPTY_WRAP QUEUE_STATS SPURS_QUEUES"
 LIFETIME = "LIFETIME_QUEUED_VISIBLE LIFETIME_PUBLIC_JOIN_BUSY LIFETIME_SHUTDOWN_STILL_PENDING LIFETIME_STALE_NEVER_RAN LIFETIME_PUBLIC_JOIN_EMPTY LIFETIME_SENTINELS LIFETIME_LAUNCH_ROLLBACK"
@@ -60,7 +61,11 @@ def expected(m):
             add("LIFTED_PPU_32 LIFTED_PPU_64", 4)
             add("LIFTED_PPU_COUNTS")
             summaries += ["LIFTED_PPU_COMMITS=8 WRONG_RESERVATIONS=8"]
-        workers = 3 if m == 13 else 4 if m == 14 else 6
+        if m >= 19:
+            add("SPU_WAKE_INITIAL SPU_WAKE_COUNTS")
+            add("SPU_WAKE_PARKED SPU_WAKE_UNRELATED SPU_WAKE_TARGET", 4)
+            summaries += ["SPU_WAKE_ROUNDS=4/4 MFC_COMMITS=8 BROADCASTS=4 WAIT_TIMEOUTS=0 WAKE_ERRORS=0"]
+        workers = 3 if m == 13 else 4 if m == 14 else 10 if m >= 19 else 6
         summaries += [f"ASYNC_ROUNDS=3/3 WORKERS={workers} LOG_ERRORS=0"]
     summaries += ["VM_SHUTDOWN=PASS FIXTURE_REMOVE=PASS boot_rc=0", FINAL[m] + "=PASS"]
     checks.update(summaries)
@@ -125,6 +130,8 @@ def validate(m, stdout, stderr):
                 line = f"POOL_ROUND={i} starts=2 reuses={2*i} idle=2 PASS"
                 if counts[line] != 1:
                     errors.append("pool reuse progression: " + line)
+    if m >= 19:
+        ordered(r"SPU_WAKE_ROUND=(\d+) PASS", list(range(4)), "SPU wake rounds")
     return {"milestone": f"M2c{m}", "result": "FAIL" if errors else "PASS",
             "logs": info, "errors": errors,
             "scope": "Log consistency only; does not attest hardware, clocks, NRO identity, or runtime correctness outside the fixture."}

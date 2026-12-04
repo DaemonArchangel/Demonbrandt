@@ -20,6 +20,8 @@ def fixture(m):
         lines += [f"ASYNC_ROUND mode={i} waits={i} completed={i+1} PASS" for i in range(3)]
         if m >= 15:
             lines += [f"POOL_ROUND={i} starts=2 reuses={i*2} idle=2 PASS" for i in range(4)]
+    if m >= 19:
+        lines += [f"SPU_WAKE_ROUND={i} PASS" for i in range(4)]
     return ("\n".join(lines+end)+"\n").encode(), err
 
 class ValidationTests(unittest.TestCase):
@@ -56,6 +58,9 @@ class ValidationTests(unittest.TestCase):
     def test_ppu_timeout(self):
         out,err=fixture(17)
         self.assertEqual(validate(17,out.replace(b"WAIT_TIMEOUTS=0",b"WAIT_TIMEOUTS=1"),err)["result"],"FAIL")
+    def test_spu_extra_broadcast(self):
+        out,err=fixture(19)
+        self.assertEqual(validate(19,out.replace(b"MFC_COMMITS=8 BROADCASTS=4",b"MFC_COMMITS=8 BROADCASTS=5"),err)["result"],"FAIL")
     def test_wrong_order(self):
         out,err=fixture(12)
         self.assertEqual(validate(12,out.replace(b"TASK_LEAF id=127 ",b"TASK_LEAF id=0 "),err)["result"],"FAIL")
