@@ -164,7 +164,7 @@ if a.taskset_ppu_lifted:
         assert token in lifted,token
 if a.compute_mixed:
     lifted=(gen/"ppu_recomp.cpp").read_text()
-    for token in ("func_000100a0","ctx->gpr[4]","ctx->gpr[8]","ctx->crf[0]"):
+    for token in ("func_000100A0","ctx->gpr[4]","ctx->gpr[8]","ctx->crf[0]"):
         assert token in lifted,token
 # Actual adapter and generated code are direct link inputs.
 direct=[("nx_vm",repo/"switch/vm/nx_vm.cpp"),("nx_dma_range",repo/"switch/spu/dma_range.cpp"),

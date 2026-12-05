@@ -19,6 +19,8 @@ FINAL = {
     18: "M2C18_TASKSET_PPU_LIFTED_RESULT",
     19: "M2C19_TASKSET_SPU_WAKE_RESULT",
     20: "M2C20_COMPUTE_RESULT",
+    21: "M2C21_COMPUTE_SCALE_RESULT",
+    22: "M2C22_COMPUTE_MIXED_RESULT",
 }
 COMMON = "FIXTURE_WRITE QUEUE_MAPPED QUEUE_OWN_ROUTE LF_INIT LF_REINIT LF_INVALID_INIT Q_INIT Q_INVALID_INIT LF_BAD_ARGS Q_BAD_ARGS LF_FIFO_FULL_WRAP Q_FIFO_EMPTY_WRAP QUEUE_STATS SPURS_QUEUES"
 LIFETIME = "LIFETIME_QUEUED_VISIBLE LIFETIME_PUBLIC_JOIN_BUSY LIFETIME_SHUTDOWN_STILL_PENDING LIFETIME_STALE_NEVER_RAN LIFETIME_PUBLIC_JOIN_EMPTY LIFETIME_SENTINELS LIFETIME_LAUNCH_ROLLBACK"
@@ -66,9 +68,15 @@ def expected(m):
             add("SPU_WAKE_INITIAL SPU_WAKE_COUNTS")
             add("SPU_WAKE_PARKED SPU_WAKE_UNRELATED SPU_WAKE_TARGET", 4)
             summaries += ["SPU_WAKE_ROUNDS=4/4 MFC_COMMITS=8 BROADCASTS=4 WAIT_TIMEOUTS=0 WAKE_ERRORS=0"]
-        if m == 20:
+        if m >= 20:
             add("COMPUTE_MAPPED SPU_COMPUTE")
             summaries += ["COMPUTE_ROUNDS=4/4 LEAVES=16 VECTOR_OPS=15360000 DMA_BYTES=2048"]
+        if m >= 21:
+            add("SCALE_MAPPED SPU_COMPUTE_SCALE")
+            summaries += ["SCALE_ROUNDS=4/4 LEAVES=36 VECTOR_OPS=34560000 DMA_BYTES=4608"]
+        if m >= 22:
+            add("MIX_MAPPED SPU_COMPUTE_MIXED")
+            summaries += ["MIX_ROUNDS=4/4 SPU_LEAVES=40 PPU_LEAVES=12 SPU_VECTOR_OPS=38400000 PPU_SCALAR_OPS=192000000"]
         workers = 3 if m == 13 else 4 if m == 14 else 10 if m == 19 else 6
         summaries += [f"ASYNC_ROUNDS=3/3 WORKERS={workers} LOG_ERRORS=0"]
     summaries += ["VM_SHUTDOWN=PASS FIXTURE_REMOVE=PASS boot_rc=0", FINAL[m] + "=PASS"]
@@ -137,13 +145,19 @@ def validate(m, stdout, stderr):
     if m == 19:
         ordered(r"SPU_WAKE_ROUND=(\d+) PASS", list(range(4)), "SPU wake rounds")
     profile = None
-    if m == 20:
+    if m >= 20:
         profile = compute_profile(lines, errors)
+    scale = scale_profile(lines, errors) if m >= 21 else None
+    mixed = mixed_profile(lines, errors) if m >= 22 else None
     result = {"milestone": f"M2c{m}", "result": "FAIL" if errors else "PASS",
             "logs": info, "errors": errors,
             "scope": "Log consistency only; does not attest hardware, clocks, NRO identity, or runtime correctness outside the fixture."}
     if profile is not None and not errors:
         result["compute_profile"] = profile
+    if scale is not None and not errors:
+        result["scale_profile"] = scale
+    if mixed is not None and not errors:
+        result["mixed_profile"] = mixed
     return result
 
 def compute_profile(lines, errors):
@@ -216,6 +230,109 @@ def compute_profile(lines, errors):
                         "overlap_ns": r[2], "ratio": r[0] / r[1]}
                        for i, r in sorted(rounds.items())],
             "scope": "Synthetic wrapper-inclusive intervals; overlap is not proof of simultaneous physical-core execution."}
+
+def records(lines, prefixes):
+    """Return just the structured records, preserving emission order."""
+    return iter(line for line in lines if line.startswith(prefixes))
+
+def take(stream, pattern, errors):
+    line = next(stream, "")
+    m = re.fullmatch(pattern, line)
+    if not m:
+        errors.append("expected " + pattern + "; got " + line[:240])
+        raise ValueError("invalid timing record")
+    return tuple(map(int, m.groups()))
+
+def scale_profile(lines, errors):
+    stream = records(lines, ("SCALE_JOB ", "SCALE_WAVE ", "SCALE_ROUND=", "SCALE_PROFILE "))
+    totals = [0, 0, 0]
+    rows = []
+    try:
+        for r in range(16, 20):
+            sums = [0, 0, 0]
+            for step in range(3):
+                mode = 1 + (r - 16 + step) % 3
+                for wave, offset in enumerate(range(0, 3, mode)):
+                    n = min(mode, 3-offset)
+                    intervals = []
+                    for j in range(offset, offset+n):
+                        start, end = take(stream, rf"SCALE_JOB round={r} mode={mode} wave={wave} id={j} start_ns=(\d+) end_ns=(\d+) PASS", errors)
+                        if end <= start:
+                            errors.append("nonpositive scale job duration")
+                        intervals.append((start, end))
+                    envelope, common = take(stream, rf"SCALE_WAVE round={r} mode={mode} wave={wave} jobs={n} envelope_ns=(\d+) common_ns=(\d+) PASS", errors)
+                    if min(x[0] for x in intervals) != 0 or envelope != max(x[1] for x in intervals) or common != max(0, min(x[1] for x in intervals)-max(x[0] for x in intervals)):
+                        errors.append("inconsistent scale wave intervals")
+                    sums[mode-1] += envelope
+            got = take(stream, rf"SCALE_ROUND={r} one_ns=(\d+) two_ns=(\d+) three_ns=(\d+) PASS", errors)
+            if tuple(sums) != got:
+                errors.append("scale round sum mismatch")
+            totals = [a+b for a,b in zip(totals,sums)]
+            rows.append({"round": r, "one_ns": sums[0], "two_ns": sums[1], "three_ns": sums[2]})
+        if take(stream, r"SCALE_PROFILE one_ns=(\d+) two_ns=(\d+) three_ns=(\d+)", errors) != tuple(totals):
+            errors.append("scale aggregate mismatch")
+        if next(stream, None) is not None:
+            errors.append("extra scale timing record")
+    except ValueError:
+        return None
+    if errors or min(totals) <= 0:
+        if min(totals) <= 0:
+            errors.append("nonpositive scale aggregate")
+        return None
+    return {"rounds": rows, "total_ns": totals,
+            "speedup": [totals[0]/x for x in totals],
+            "batch_efficiency": [totals[0]/x/ideal for x,ideal in zip(totals,(1,1.5,3))],
+            "vector_ops_per_second": [11520000*1e9/x for x in totals]}
+
+def mixed_profile(lines, errors):
+    stream = records(lines, ("MIX_PPU ", "MIX_SPU ", "MIX_MODE ", "MIX_ROUND="))
+    rows = []
+    try:
+        for r in range(32, 36):
+            for step in range(5):
+                mode = (r-32+step)%5
+                n = (0,2,3,2,3)[mode]
+                p = int(mode in (0,3,4))
+                intervals = []
+                pd = 0
+                if p:
+                    start,end = take(stream, rf"MIX_PPU round={r} mode={mode} start_ns=(\d+) end_ns=(\d+) PASS", errors)
+                    if end <= start:
+                        errors.append("nonpositive PPU duration")
+                    pd = end-start
+                    intervals.append((start,end))
+                sd = []
+                for j in range(n):
+                    start,end = take(stream, rf"MIX_SPU round={r} mode={mode} id={j} start_ns=(\d+) end_ns=(\d+) PASS", errors)
+                    if end <= start:
+                        errors.append("nonpositive SPU duration")
+                    sd.append(end-start)
+                    intervals.append((start,end))
+                elapsed, ppu = take(stream, rf"MIX_MODE round={r} mode={mode} spu={n} ppu={p} elapsed_ns=(\d+) ppu_ns=(\d+) PASS", errors)
+                if elapsed != max(x[1] for x in intervals) or ppu != pd:
+                    errors.append("mixed mode interval mismatch")
+                rows.append({"round":r,"mode":mode,"elapsed_ns":elapsed,
+                             "ppu_ns":pd,"spu_ns":sd,
+                             "common_ns":max(0,min(x[1] for x in intervals)-max(x[0] for x in intervals))})
+            take(stream, rf"MIX_ROUND={r} PASS", errors)
+        if next(stream,None) is not None:
+            errors.append("extra mixed timing record")
+    except ValueError:
+        return None
+    if errors:
+        return None
+    modes = {}
+    for mode in range(5):
+        subset = [x for x in rows if x["mode"]==mode]
+        modes[mode] = {"mean_elapsed_ns":sum(x["elapsed_ns"] for x in subset)/4,
+                       "mean_ppu_ns":sum(x["ppu_ns"] for x in subset)/4,
+                       "mean_spu_ns":sum(sum(x["spu_ns"]) for x in subset)/max(1,sum(len(x["spu_ns"]) for x in subset))}
+    return {"rounds": rows, "modes": modes,
+            "ppu_slowdown_two":modes[3]["mean_ppu_ns"]/modes[0]["mean_ppu_ns"],
+            "ppu_slowdown_three":modes[4]["mean_ppu_ns"]/modes[0]["mean_ppu_ns"],
+            "spu_slowdown_two":modes[3]["mean_spu_ns"]/modes[1]["mean_spu_ns"],
+            "spu_slowdown_three":modes[4]["mean_spu_ns"]/modes[2]["mean_spu_ns"],
+            "scope":"Synthetic elapsed intervals; no affinity or retail frame-time attestation."}
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
