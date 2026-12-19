@@ -7,6 +7,19 @@ u32 __nx_applet_type=AppletType_Application;
 size_t __nx_heap_size=0;
 extern int nx_synthetic_boot_main(int argc,char** argv);
 extern int nx_synthetic_cleanup(void);
+#ifdef NX_BULK_DIAGNOSTIC
+extern int nx_ppu_bounds_test(void);
+extern int nx_compute_reuse_test(void);
+static void bulk_begin(const char* phase,int rc){
+    printf("BULK_PHASE %s %s\n",phase,rc==0?"BEGIN":"SKIP");
+}
+static void bulk_end(const char* phase,int rc,int ok){
+    if(rc==0)printf("BULK_PHASE %s %s\n",phase,ok?"PASS":"FAIL");
+}
+#else
+#define bulk_begin(phase,rc) ((void)0)
+#define bulk_end(phase,rc,ok) ((void)0)
+#endif
 #ifdef NX_COMPUTE_DIAGNOSTIC
 extern int nx_compute_test(void);
 #ifdef NX_COMPUTE_SCALE_DIAGNOSTIC
@@ -47,6 +60,9 @@ int main(void)
         puts("STDERR_OPEN=FAIL");return 1;
     }
     setvbuf(stderr,NULL,_IONBF,0);
+#ifdef NX_BULK_DIAGNOSTIC
+    puts("BULK_SCHEMA=1 BUILD=" NX_BULK_BUILD_SHA);
+#endif
     printf("M2c3 synthetic boot; applet=%d; GCC=%s\n",(int)appletGetAppletType(),__VERSION__);
     FILE* f=fopen(path,"wb");
     if(!f){puts("FIXTURE_WRITE=FAIL");return 1;}
@@ -76,8 +92,10 @@ int main(void)
     if(!hle_ok)rc=1;
 #endif
 #ifdef NX_SPURS_QUEUES_DIAGNOSTIC
+    bulk_begin("queues",rc);
     int queue_ok=rc==0&&nx_spurs_queues_test();
     printf("SPURS_QUEUES=%s\n",queue_ok?"PASS":"FAIL");
+    bulk_end("queues",rc,queue_ok);
     if(!queue_ok)rc=1;
 #endif
 #ifdef NX_QUEUE_PEER_DIAGNOSTIC
@@ -91,24 +109,42 @@ int main(void)
     if(!taskset_ok)rc=1;
 #endif
 #ifdef NX_TASKSET_ASYNC_DIAGNOSTIC
+    bulk_begin("taskset",rc);
     int async_ok=rc==0&&nx_async_taskset_test();
     printf("SPURS_TASKSET_ASYNC=%s\n",async_ok?"PASS":"FAIL");
+    bulk_end("taskset",rc,async_ok);
     if(!async_ok)rc=1;
 #endif
 #ifdef NX_COMPUTE_DIAGNOSTIC
+    bulk_begin("compute",rc);
     int compute_ok=rc==0&&nx_compute_test();
     printf("SPU_COMPUTE=%s\n",compute_ok?"PASS":"FAIL");
+    bulk_end("compute",rc,compute_ok);
     if(!compute_ok)rc=1;
 #ifdef NX_COMPUTE_SCALE_DIAGNOSTIC
+    bulk_begin("scale",rc);
     int scale_ok=rc==0&&nx_compute_scale_test();
     printf("SPU_COMPUTE_SCALE=%s\n",scale_ok?"PASS":"FAIL");
+    bulk_end("scale",rc,scale_ok);
     if(!scale_ok)rc=1;
 #ifdef NX_COMPUTE_MIXED_DIAGNOSTIC
+    bulk_begin("mixed",rc);
     int mixed_ok=rc==0&&nx_compute_mixed_test();
     printf("SPU_COMPUTE_MIXED=%s\n",mixed_ok?"PASS":"FAIL");
+    bulk_end("mixed",rc,mixed_ok);
     if(!mixed_ok)rc=1;
 #endif
 #endif
+#endif
+#ifdef NX_BULK_DIAGNOSTIC
+    bulk_begin("ppu_bounds",rc);
+    int bounds_ok=rc==0&&nx_ppu_bounds_test();
+    bulk_end("ppu_bounds",rc,bounds_ok);
+    if(!bounds_ok)rc=1;
+    bulk_begin("worker_reuse",rc);
+    int reuse_ok=rc==0&&nx_compute_reuse_test();
+    bulk_end("worker_reuse",rc,reuse_ok);
+    if(!reuse_ok)rc=1;
 #endif
     int clean=nx_synthetic_cleanup();
     int removed=remove(path)==0;
@@ -116,7 +152,9 @@ int main(void)
     if(!nx_event_log_integrity())rc=1;
 #endif
     printf("VM_SHUTDOWN=%s FIXTURE_REMOVE=%s boot_rc=%d\n",clean?"PASS":"FAIL",removed?"PASS":"FAIL",rc);
-#if defined(NX_COMPUTE_MIXED_DIAGNOSTIC)
+#if defined(NX_BULK_DIAGNOSTIC)
+    printf("M2C23_BULK_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
+#elif defined(NX_COMPUTE_MIXED_DIAGNOSTIC)
     printf("M2C22_COMPUTE_MIXED_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");
 #elif defined(NX_COMPUTE_SCALE_DIAGNOSTIC)
     printf("M2C21_COMPUTE_SCALE_RESULT=%s\n",rc==0&&clean&&removed?"PASS":"FAIL");

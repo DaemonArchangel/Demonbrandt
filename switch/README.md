@@ -339,3 +339,25 @@ Retain M2c20/21 compute baselines. Append original 8-instruction PPC64 leaf at 0
 Commit 4c5cbbc421ac2fc7c3ee36b6852b2bd263cf9663: 24/25 workflows PASS, M2c22 run47407236453 job145300939646 failed at generated source assertion "func_000100a0" before strict link. Pinned ppu_lifter.py names functions with :08X, so correct symbol is func_000100A0; fixed assertion and C++ declaration/call. No checks removed or changes to PPC instruction bytes. Prior M2c21 hardware acceptance remains valid. M2c22 hardware not yet attempted.
 
 Host validator profiles21/22 now retain M2c20 checks and enforce exact ordered scale job/wave/round and mixed PPU/SPU/mode/round records, positive durations, envelope/intersection and aggregate consistency. Report scale speedups, batch efficiency, effective rates and matched-mode mixed latency ratios. Seven added synthetic tests (26 total). No minimum speedup/overlap threshold or physical-core attestation. M2c22 and validator CI pending. No production runtime changes or clocks changes.
+
+## M2c23 — bulk battery 1 (2026-12-19)
+
+Verified M2c22 fix commit 95d3a457f5727a642c204f7745b2fce48f4f65a8:
+26/26 triggered workflows passed including mixed run 47459952869 and
+validator 47459952553. No M2c22 hardware log yet; latest accepted compute
+M2c21 (2.9326x three-worker relative to one, 97.75% ideal efficiency).
+User requested a single NRO with multiple batteries per hardware batch.
+M2c23 combines M2c19 SPU MFC selective wake with M2c20/21/22 baselines
+and adds PPU count/guard boundaries (12 calls, 9 accepted, 3 rejected)
+plus 18 condition-variable persistent-worker epochs, 36 active leaves,
+18 inactive slot LS/DMA nonmutation checks, exact 12 uses/thread and
+joined drain. Seven phase BEGIN/PASS checkpoints, SKIP after an earlier
+failure, CI commit stamp and M2C23_BULK_RESULT terminal; 128 SPU compute
+leaves / 21 accepted PPU compute leaves excluding taskset/boot. No
+production scheduler/clock/affinity or game/RSX changes. Public workflow
+demonbrandt-bulk.yml, artifact demonbrandt-nx-m2c23-bulk /
+des_nx_bulk_m2c23.nro (30-day requested retention). Guide
+switch/compute/BULK.md; validator milestone 23, 34 synthetic unit tests,
+host-only mock success and injected corruption cleanup. Switch CI and
+hardware pending at implementation time. Return both logs once per batch;
+partial logs remain valuable when no terminal marker.

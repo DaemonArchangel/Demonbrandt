@@ -3,10 +3,14 @@ on:
   push:
     paths:
       - 'switch/validation/**'
+      - 'switch/compute/test.c'
+      - 'switch/compute/host_mock/**'
       - '.github/workflows/demonbrandt-log-validation.yml'
   pull_request:
     paths:
       - 'switch/validation/**'
+      - 'switch/compute/test.c'
+      - 'switch/compute/host_mock/**'
       - '.github/workflows/demonbrandt-log-validation.yml'
   workflow_dispatch:
 permissions:
@@ -20,3 +24,5 @@ jobs:
           persist-credentials: false
       - name: Validate host-side checker using synthetic records
         run: python3 -m unittest discover -s switch/validation -v
+      - name: Exercise bulk worker control flow with host-only mock
+        run: bash switch/compute/host_mock/run.sh

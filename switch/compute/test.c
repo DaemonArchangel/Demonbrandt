@@ -214,8 +214,8 @@ static void ppu_seed(uint64_t v[4],unsigned round){
         v[i]=UINT64_C(0x9e3779b97f4a7c15)*(i+1)^
              (UINT64_C(0x123456789abcdef0)+round*UINT64_C(0x102030405));
 }
-static void ppu_reference(uint64_t v[4]){
-    for(unsigned i=0;i<PPC_ITER;++i){
+static void ppu_reference(uint64_t v[4],uint32_t iterations){
+    for(unsigned i=0;i<iterations;++i){
         v[0]+=v[1];v[1]^=v[0];v[2]+=v[3];v[3]^=v[2];
     }
 }
@@ -245,7 +245,7 @@ static int mixed_round(unsigned r,unsigned mode){
     pthread_attr_destroy(&attr);
     uint64_t last=ppu?pe:begin;
     if(ppu){
-        ppu_reference(expected);
+        ppu_reference(expected,PPC_ITER);
         ok &= !memcmp(v,expected,sizeof v)&&pe>ps;
         printf("MIX_PPU round=%u mode=%u start_ns=%" PRIu64 " end_ns=%" PRIu64 " %s\n",
             r,mode,ps-begin,pe-begin,ok?"PASS":"FAIL");
@@ -272,5 +272,148 @@ int nx_compute_mixed_test(void){
     }
     puts("MIX_ROUNDS=4/4 SPU_LEAVES=40 PPU_LEAVES=12 SPU_VECTOR_OPS=38400000 PPU_SCALAR_OPS=192000000");
     return 1;
+}
+#endif
+
+#ifdef NX_BULK_DIAGNOSTIC
+/* M2c23: original synthetic boundary and persistent worker fixtures.
+ * Test-only worker policy. No changes to the production scheduler. */
+int nx_ppu_bounds_test(void){
+    static const uint32_t counts[]={0,1,2,3,31,32,255,256,4096,PPC_ITER,PPC_ITER+1,UINT32_MAX};
+    for(unsigned i=0;i<sizeof counts/sizeof counts[0];++i){
+        uint64_t guarded[6],want[6];
+        guarded[0]=UINT64_C(0xd34db33f01234567);
+        guarded[5]=UINT64_C(0x89abcdef76543210);
+        ppu_seed(guarded+1,64+i);
+        memcpy(want,guarded,sizeof want);
+        uint32_t count=counts[i];
+        int valid=count>0&&count<=PPC_ITER;
+        if(valid)ppu_reference(want+1,count);
+        int rc=nx_ppu_compute(guarded+1,count);
+        int ok=rc==valid&&!memcmp(guarded,want,sizeof want);
+        printf("BULK_PPU_CASE id=%u iterations=%" PRIu32 " accepted=%d %s\n",
+            i,count,rc,ok?"PASS":"FAIL");
+        if(!ok)return 0;
+    }
+    puts("BULK_PPU_CASES=12/12 ACCEPTED=9 REJECTED=3");
+    return 1;
+}
+
+enum { BULK_WAVES=18 };
+struct bulk_pool {
+    pthread_mutex_t lock;
+    pthread_cond_t cv;
+    struct job j[3];
+    unsigned epoch,mask,stop,ready,done,uses[3];
+};
+struct bulk_arg { struct bulk_pool* p; unsigned id; };
+static void bulk_lock(struct bulk_pool* p){if(pthread_mutex_lock(&p->lock))abort();}
+static void bulk_unlock(struct bulk_pool* p){if(pthread_mutex_unlock(&p->lock))abort();}
+static void* bulk_worker(void* arg){
+    struct bulk_arg* a=arg;
+    struct bulk_pool* p=a->p;
+    unsigned id=a->id,seen=0;
+    bulk_lock(p);
+    __atomic_add_fetch(&p->ready,1,__ATOMIC_ACQ_REL);
+    for(;;){
+        while(!p->stop&&seen==p->epoch)
+            if(pthread_cond_wait(&p->cv,&p->lock))abort();
+        if(p->stop){bulk_unlock(p);return NULL;}
+        seen=p->epoch;
+        int active=(p->mask>>id)&1;
+        bulk_unlock(p);
+        if(active){
+            struct job* j=&p->j[id];
+            ++p->uses[id];
+            j->start=now();
+            j->rc=spu_run_lifted_job(spu_func_00001400,local[id],j->ea);
+            j->end=now();
+        }
+        // All three threads acknowledge each epoch, including dormant workers.
+        // Release chain + main acquire makes job contents safe to read/reuse.
+        __atomic_add_fetch(&p->done,1,__ATOMIC_ACQ_REL);
+        bulk_lock(p);
+    }
+}
+static int dormant_unchanged(struct job* j,unsigned round){
+    unsigned char mem[STRIDE],expect[STRIDE];
+    memset(expect,0xa5,sizeof expect);
+    for(unsigned i=0;i<16;++i)put(expect+16+4*i,seed(round,j->id,i));
+    if(j->start||j->end||!nx_vm_copy_from_guest(mem,j->ea-16,sizeof mem)||
+       memcmp(mem,expect,sizeof mem))return 0;
+    for(unsigned i=0;i<sizeof local[j->id];++i)
+        if(local[j->id][i]!=(i>=0x300&&i<0x310?0x5a:0))return 0;
+    return 1;
+}
+int nx_compute_reuse_test(void){
+    int mapped=nx_dma_range_rw(BASE,3*STRIDE);
+    printf("BULK_REUSE_MAPPED=%s\n",mapped?"PASS":"FAIL");
+    if(!mapped)return 0;
+    struct bulk_pool pool={0};
+    pthread_attr_t attr;pthread_t threads[3];struct bulk_arg args[3];
+    if(pthread_mutex_init(&pool.lock,NULL)||pthread_cond_init(&pool.cv,NULL)||
+       pthread_attr_init(&attr)||pthread_attr_setstacksize(&attr,2*1024*1024))abort();
+    uint64_t startup=now();
+    for(unsigned i=0;i<3;++i){
+        args[i]=(struct bulk_arg){&pool,i};
+        if(pthread_create(&threads[i],&attr,bulk_worker,&args[i]))abort();
+    }
+    pthread_attr_destroy(&attr);
+    wait_for(&pool.ready,3);
+    printf("BULK_REUSE_START workers=3 ready_ns=%" PRIu64 " PASS\n",now()-startup);
+    unsigned waves=0,leaves=0,dormant=0;
+    int ok=1;
+    for(unsigned w=0;w<BULK_WAVES;++w){
+        unsigned n=1+w%3,first=(w/3)%3,mask=0,round=80+w;
+        for(unsigned i=0;i<n;++i)mask|=1u<<((first+i)%3);
+        for(unsigned i=0;i<3;++i){
+            pool.j[i]=(struct job){.id=i,.ea=BASE+i*STRIDE+16};
+            if(!prepare(&pool.j[i],round)){ok=0;break;}
+        }
+        if(!ok)break;
+        bulk_lock(&pool);
+        __atomic_store_n(&pool.done,0,__ATOMIC_RELEASE);
+        pool.mask=mask;
+        ++pool.epoch;
+        uint64_t begin=now();
+        if(pthread_cond_broadcast(&pool.cv))abort();
+        bulk_unlock(&pool);
+        wait_for(&pool.done,3);
+        // Includes completion polling, unlike the worker execution intervals.
+        uint64_t elapsed=now()-begin;
+        for(unsigned i=0;i<3;++i){
+            struct job* j=&pool.j[i];
+            if((mask>>i)&1){
+                int pass=verify(j,round);
+                ok &= pass;
+                printf("BULK_REUSE_JOB wave=%u id=%u start_ns=%" PRIu64 " end_ns=%" PRIu64 " %s\n",
+                    w,i,j->start-begin,j->end-begin,pass?"PASS":"FAIL");
+                ++leaves;
+            }else{
+                int pass=dormant_unchanged(j,round);
+                ok &= pass;
+                printf("BULK_REUSE_IDLE wave=%u id=%u %s\n",w,i,pass?"PASS":"FAIL");
+                ++dormant;
+            }
+        }
+        printf("BULK_REUSE_WAVE=%u mask=%u active=%u elapsed_ns=%" PRIu64 " %s\n",
+                w,mask,n,elapsed,ok?"PASS":"FAIL");
+        if(!ok)break;
+        ++waves;
+    }
+    uint64_t drain=now();
+    bulk_lock(&pool);
+    pool.stop=1;
+    if(pthread_cond_broadcast(&pool.cv))abort();
+    bulk_unlock(&pool);
+    for(unsigned i=0;i<3;++i)if(pthread_join(threads[i],NULL))abort();
+    uint64_t drain_ns=now()-drain;
+    if(pthread_cond_destroy(&pool.cv)||pthread_mutex_destroy(&pool.lock))abort();
+    ok &= waves==BULK_WAVES&&leaves==36&&dormant==18&&
+          pool.uses[0]==12&&pool.uses[1]==12&&pool.uses[2]==12;
+    printf("BULK_REUSE_DRAIN workers=3 drain_ns=%" PRIu64 " uses=%u/%u/%u %s\n",
+        drain_ns,pool.uses[0],pool.uses[1],pool.uses[2],ok?"PASS":"FAIL");
+    printf("BULK_REUSE_ROUNDS=%u/18 LEAVES=%u IDLE_CHECKS=%u\n",waves,leaves,dormant);
+    return ok;
 }
 #endif

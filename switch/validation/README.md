@@ -54,3 +54,15 @@ M2c20 host validator now uses M2c18 baseline (not M2c19), checks exact compute c
 Commit 4c5cbbc421ac2fc7c3ee36b6852b2bd263cf9663: 24/25 workflows PASS, M2c22 run47407236453 job145300939646 failed at generated source assertion "func_000100a0" before strict link. Pinned ppu_lifter.py names functions with :08X, so correct symbol is func_000100A0; fixed assertion and C++ declaration/call. No checks removed or changes to PPC instruction bytes. Prior M2c21 hardware acceptance remains valid. M2c22 hardware not yet attempted.
 
 Host validator profiles21/22 now retain M2c20 checks and enforce exact ordered scale job/wave/round and mixed PPU/SPU/mode/round records, positive durations, envelope/intersection and aggregate consistency. Report scale speedups, batch efficiency, effective rates and matched-mode mixed latency ratios. Seven added synthetic tests (26 total). No minimum speedup/overlap threshold or physical-core attestation. M2c22 and validator CI pending. No production runtime changes or clocks changes.
+
+### M2c23 bulk battery 1
+
+Run `python3 switch/validation/validate.py 23 stdout.log stderr.log --build-sha <commit>`
+(optional 40-character lowercase commit). Requires all M2c19 and M2c20–22
+checks together, seven ordered phase checkpoints, the exact 12 PPU
+boundary records and 18 persistent-worker waves with rotated masks,
+36 active and 18 dormant checks, per-worker intervals, three drains/12
+uses per thread and clean VM teardown. The build stamp is advisory.
+Incomplete logs retain observed phase checkpoints in the JSON report.
+Eight synthetic regression tests added (34 total); the separate host-only
+C mock tests real harness control flow and deliberate failure cleanup.

@@ -1,6 +1,6 @@
 """Synthetic log-only tests; these are not Switch hardware evidence."""
 import unittest
-from validate import expected, validate, FINAL
+from validate import expected, validate, FINAL, BULK_PHASES, BULK_PPU_COUNTS
 
 def fixture(m):
     lines = list(expected(m).elements())
@@ -20,7 +20,7 @@ def fixture(m):
         lines += [f"ASYNC_ROUND mode={i} waits={i} completed={i+1} PASS" for i in range(3)]
         if m >= 15:
             lines += [f"POOL_ROUND={i} starts=2 reuses={i*2} idle=2 PASS" for i in range(4)]
-    if m == 19:
+    if m in (19,23):
         lines += [f"SPU_WAKE_ROUND={i} PASS" for i in range(4)]
     if m >= 20:
         for i in range(4):
@@ -52,6 +52,43 @@ def fixture(m):
                     lines += [f"MIX_SPU round={r} mode={mode} id={j} start_ns=0 end_ns=100 PASS"]
                 lines += [f"MIX_MODE round={r} mode={mode} spu={n} ppu={p} elapsed_ns=100 ppu_ns={p*100} PASS"]
             lines += [f"MIX_ROUND={r} PASS"]
+    if m == 23:
+        # Insert phase markers around completion checks. Move structured
+        # records into corresponding phases to mirror device emission order.
+        groups = {phase: [] for phase in BULK_PHASES}
+        prefix_groups = {
+            "COMPUTE":"compute","SPU_COMPUTE=":"compute",
+            "SCALE":"scale","SPU_COMPUTE_SCALE":"scale",
+            "MIX":"mixed","SPU_COMPUTE_MIXED":"mixed",
+            "BULK_PPU":"ppu_bounds","BULK_REUSE":"worker_reuse",
+        }
+        other = []
+        for line in lines:
+            phase = next((v for k,v in prefix_groups.items() if line.startswith(k)),None)
+            if phase:
+                groups[phase].append(line)
+            elif line == "SPURS_QUEUES=PASS":
+                groups["queues"].append(line)
+            elif line == "SPURS_TASKSET_ASYNC=PASS":
+                groups["taskset"].append(line)
+            else:
+                other.append(line)
+        for i,count in enumerate(BULK_PPU_COUNTS):
+            groups["ppu_bounds"].append(f"BULK_PPU_CASE id={i} iterations={count} accepted={int(0<count<=4000000)} PASS")
+        groups["worker_reuse"].append("BULK_REUSE_START workers=3 ready_ns=100 PASS")
+        for w in range(18):
+            n=1+w%3;first=(w//3)%3
+            mask=sum(1<<((first+i)%3) for i in range(n))
+            for j in range(3):
+                if mask>>j&1:
+                    groups["worker_reuse"].append(f"BULK_REUSE_JOB wave={w} id={j} start_ns=2 end_ns=100 PASS")
+                else:
+                    groups["worker_reuse"].append(f"BULK_REUSE_IDLE wave={w} id={j} PASS")
+            groups["worker_reuse"].append(f"BULK_REUSE_WAVE={w} mask={mask} active={n} elapsed_ns=120 PASS")
+        groups["worker_reuse"].append("BULK_REUSE_DRAIN workers=3 drain_ns=100 uses=12/12/12 PASS")
+        lines=["BULK_SCHEMA=1 BUILD="+"a"*40]+other
+        for phase in BULK_PHASES:
+            lines += [f"BULK_PHASE {phase} BEGIN"]+groups[phase]+[f"BULK_PHASE {phase} PASS"]
     return ("\n".join(lines+end)+"\n").encode(), err
 
 class ValidationTests(unittest.TestCase):
@@ -133,6 +170,33 @@ class ValidationTests(unittest.TestCase):
     def test_mixed_missing_round(self):
         out,err=fixture(22)
         self.assertEqual(validate(22,out.replace(b"MIX_ROUND=33 PASS\n",b""),err)["result"],"FAIL")
+    def test_bulk_metrics(self):
+        result=validate(23,*fixture(23),build_sha="a"*40)
+        self.assertEqual(result["bulk_profile"]["persistent_worker_uses"],[12,12,12])
+        self.assertEqual(result["bulk_profile"]["mean_dispatch_ns_by_active_workers"],{1:120,2:120,3:120})
+    def test_bulk_wrong_build(self):
+        self.assertEqual(validate(23,*fixture(23),build_sha="b"*40)["result"],"FAIL")
+    def test_bulk_incomplete_phase(self):
+        out,err=fixture(23)
+        out=out.replace(b"BULK_PHASE worker_reuse PASS\n",b"")
+        result=validate(23,out,err)
+        self.assertEqual(result["result"],"FAIL")
+        self.assertIn("BULK_PHASE worker_reuse BEGIN",result["bulk_phases"])
+    def test_bulk_wrong_boundary(self):
+        out,err=fixture(23)
+        self.assertEqual(validate(23,out.replace(b"iterations=0 accepted=0",b"iterations=0 accepted=1"),err)["result"],"FAIL")
+    def test_bulk_bad_idle(self):
+        out,err=fixture(23)
+        self.assertEqual(validate(23,out.replace(b"BULK_REUSE_IDLE wave=0 id=1",b"BULK_REUSE_IDLE wave=0 id=2"),err)["result"],"FAIL")
+    def test_bulk_bad_interval(self):
+        out,err=fixture(23)
+        self.assertEqual(validate(23,out.replace(b"elapsed_ns=120",b"elapsed_ns=90",1),err)["result"],"FAIL")
+    def test_bulk_bad_uses(self):
+        out,err=fixture(23)
+        self.assertEqual(validate(23,out.replace(b"uses=12/12/12",b"uses=12/13/11"),err)["result"],"FAIL")
+    def test_bulk_missing_wake(self):
+        out,err=fixture(23)
+        self.assertEqual(validate(23,out.replace(b"SPU_WAKE_ROUND=3 PASS\n",b""),err)["result"],"FAIL")
     def test_wrong_order(self):
         out,err=fixture(12)
         self.assertEqual(validate(12,out.replace(b"TASK_LEAF id=127 ",b"TASK_LEAF id=0 "),err)["result"],"FAIL")

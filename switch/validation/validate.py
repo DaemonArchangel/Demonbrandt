@@ -21,6 +21,7 @@ FINAL = {
     20: "M2C20_COMPUTE_RESULT",
     21: "M2C21_COMPUTE_SCALE_RESULT",
     22: "M2C22_COMPUTE_MIXED_RESULT",
+    23: "M2C23_BULK_RESULT",
 }
 COMMON = "FIXTURE_WRITE QUEUE_MAPPED QUEUE_OWN_ROUTE LF_INIT LF_REINIT LF_INVALID_INIT Q_INIT Q_INVALID_INIT LF_BAD_ARGS Q_BAD_ARGS LF_FIFO_FULL_WRAP Q_FIFO_EMPTY_WRAP QUEUE_STATS SPURS_QUEUES"
 LIFETIME = "LIFETIME_QUEUED_VISIBLE LIFETIME_PUBLIC_JOIN_BUSY LIFETIME_SHUTDOWN_STILL_PENDING LIFETIME_STALE_NEVER_RAN LIFETIME_PUBLIC_JOIN_EMPTY LIFETIME_SENTINELS LIFETIME_LAUNCH_ROLLBACK"
@@ -64,7 +65,7 @@ def expected(m):
             add("LIFTED_PPU_32 LIFTED_PPU_64", 4)
             add("LIFTED_PPU_COUNTS")
             summaries += ["LIFTED_PPU_COMMITS=8 WRONG_RESERVATIONS=8"]
-        if m == 19:
+        if m in (19,23):
             add("SPU_WAKE_INITIAL SPU_WAKE_COUNTS")
             add("SPU_WAKE_PARKED SPU_WAKE_UNRELATED SPU_WAKE_TARGET", 4)
             summaries += ["SPU_WAKE_ROUNDS=4/4 MFC_COMMITS=8 BROADCASTS=4 WAIT_TIMEOUTS=0 WAKE_ERRORS=0"]
@@ -77,7 +78,11 @@ def expected(m):
         if m >= 22:
             add("MIX_MAPPED SPU_COMPUTE_MIXED")
             summaries += ["MIX_ROUNDS=4/4 SPU_LEAVES=40 PPU_LEAVES=12 SPU_VECTOR_OPS=38400000 PPU_SCALAR_OPS=192000000"]
-        workers = 3 if m == 13 else 4 if m == 14 else 10 if m == 19 else 6
+        if m == 23:
+            add("BULK_REUSE_MAPPED")
+            summaries += ["BULK_PPU_CASES=12/12 ACCEPTED=9 REJECTED=3",
+                          "BULK_REUSE_ROUNDS=18/18 LEAVES=36 IDLE_CHECKS=18"]
+        workers = 3 if m == 13 else 4 if m == 14 else 10 if m in (19,23) else 6
         summaries += [f"ASYNC_ROUNDS=3/3 WORKERS={workers} LOG_ERRORS=0"]
     summaries += ["VM_SHUTDOWN=PASS FIXTURE_REMOVE=PASS boot_rc=0", FINAL[m] + "=PASS"]
     checks.update(summaries)
@@ -88,7 +93,7 @@ def raw_info(raw):
             "unexpected_bytes": sum(b not in (9, 10, 13) and not 32 <= b <= 126 for b in raw),
             "nul_bytes": raw.count(b"\0"), "ends_with_newline": raw.endswith(b"\n")}
 
-def validate(m, stdout, stderr):
+def validate(m, stdout, stderr, build_sha=None):
     if m not in FINAL:
         raise ValueError("unsupported milestone")
     errors = []
@@ -142,16 +147,24 @@ def validate(m, stdout, stderr):
                 line = f"POOL_ROUND={i} starts=2 reuses={2*i} idle=2 PASS"
                 if counts[line] != 1:
                     errors.append("pool reuse progression: " + line)
-    if m == 19:
+    if m in (19,23):
         ordered(r"SPU_WAKE_ROUND=(\d+) PASS", list(range(4)), "SPU wake rounds")
     profile = None
     if m >= 20:
         profile = compute_profile(lines, errors)
     scale = scale_profile(lines, errors) if m >= 21 else None
     mixed = mixed_profile(lines, errors) if m >= 22 else None
+    bulk = bulk_profile(lines, errors, build_sha) if m == 23 else None
     result = {"milestone": f"M2c{m}", "result": "FAIL" if errors else "PASS",
             "logs": info, "errors": errors,
             "scope": "Log consistency only; does not attest hardware, clocks, NRO identity, or runtime correctness outside the fixture."}
+    if m == 23:
+        # Even incomplete runs report observed phase checkpoints for triage.
+        result["bulk_phases"] = [line for line in lines if line.startswith("BULK_PHASE ")]
+        result["bulk_build"] = next((line.split("BUILD=",1)[1] for line in lines
+                                     if re.fullmatch(r"BULK_SCHEMA=1 BUILD=(?:[0-9a-f]{40}|local)",line)),None)
+    if bulk is not None and not errors:
+        result["bulk_profile"] = bulk
     if profile is not None and not errors:
         result["compute_profile"] = profile
     if scale is not None and not errors:
@@ -334,17 +347,87 @@ def mixed_profile(lines, errors):
             "spu_slowdown_three":modes[4]["mean_spu_ns"]/modes[2]["mean_spu_ns"],
             "scope":"Synthetic elapsed intervals; no affinity or retail frame-time attestation."}
 
+BULK_PHASES = ("queues","taskset","compute","scale","mixed","ppu_bounds","worker_reuse")
+BULK_PPU_COUNTS = (0,1,2,3,31,32,255,256,4096,4000000,4000001,4294967295)
+
+def bulk_profile(lines, errors, build_sha=None):
+    builds = [line for line in lines if line.startswith("BULK_SCHEMA")]
+    if len(builds)!=1 or not re.fullmatch(r"BULK_SCHEMA=1 BUILD=(?:[0-9a-f]{40}|local)",builds[0]) or not lines or lines[0]!=builds[0]:
+        errors.append("missing, malformed, duplicated or misplaced bulk build record")
+    elif build_sha is not None and builds[0] != "BULK_SCHEMA=1 BUILD="+build_sha:
+        errors.append("bulk build does not match expected commit")
+    phase_records = [x for x in lines if x.startswith("BULK_PHASE ")]
+    wanted = [f"BULK_PHASE {p} {state}" for p in BULK_PHASES for state in ("BEGIN","PASS")]
+    if phase_records != wanted:
+        errors.append("bulk phases missing, duplicated, failed or out of order")
+    else:
+        required = ("SPURS_QUEUES=PASS","SPURS_TASKSET_ASYNC=PASS","SPU_COMPUTE=PASS",
+                    "SPU_COMPUTE_SCALE=PASS","SPU_COMPUTE_MIXED=PASS",
+                    "BULK_PPU_CASES=12/12 ACCEPTED=9 REJECTED=3",
+                    "BULK_REUSE_ROUNDS=18/18 LEAVES=36 IDLE_CHECKS=18")
+        for phase,marker in zip(BULK_PHASES,required):
+            start = lines.index(f"BULK_PHASE {phase} BEGIN")
+            end = lines.index(f"BULK_PHASE {phase} PASS")
+            if marker not in lines[start+1:end]:
+                errors.append(f"bulk phase {phase}: completion marker outside phase")
+    stream = records(lines, ("BULK_PPU_CASE ", "BULK_REUSE_START ", "BULK_REUSE_JOB ",
+                             "BULK_REUSE_IDLE ", "BULK_REUSE_WAVE=", "BULK_REUSE_DRAIN "))
+    rows=[]
+    uses=[0,0,0]
+    try:
+        for i,count in enumerate(BULK_PPU_COUNTS):
+            valid=int(0<count<=4000000)
+            take(stream,rf"BULK_PPU_CASE id={i} iterations={count} accepted={valid} PASS",errors)
+        startup,=take(stream,r"BULK_REUSE_START workers=3 ready_ns=(\d+) PASS",errors)
+        if startup<=0:
+            errors.append("nonpositive worker startup")
+        for w in range(18):
+            n=1+w%3
+            first=(w//3)%3
+            mask=sum(1<<((first+i)%3) for i in range(n))
+            intervals=[]
+            for j in range(3):
+                if mask>>j&1:
+                    start,end=take(stream,rf"BULK_REUSE_JOB wave={w} id={j} start_ns=(\d+) end_ns=(\d+) PASS",errors)
+                    if end<=start:
+                        errors.append("nonpositive reused worker execution")
+                    intervals.append((start,end))
+                    uses[j]+=1
+                else:
+                    take(stream,rf"BULK_REUSE_IDLE wave={w} id={j} PASS",errors)
+            elapsed,=take(stream,rf"BULK_REUSE_WAVE={w} mask={mask} active={n} elapsed_ns=(\d+) PASS",errors)
+            if elapsed<=0 or elapsed<max(x[1] for x in intervals):
+                errors.append("reused worker lies outside dispatch interval")
+            rows.append({"wave":w,"active":n,"mask":mask,"elapsed_ns":elapsed,
+                         "execution_envelope_ns":max(x[1] for x in intervals)-min(x[0] for x in intervals)})
+        drain,a,b,c=take(stream,r"BULK_REUSE_DRAIN workers=3 drain_ns=(\d+) uses=(\d+)/(\d+)/(\d+) PASS",errors)
+        if drain<=0 or [a,b,c]!=uses or uses!=[12,12,12]:
+            errors.append("worker drain or reuse count mismatch")
+        if next(stream,None) is not None:
+            errors.append("extra bulk timing record")
+    except ValueError:
+        return None
+    if errors:
+        return None
+    return {"ppu_boundary_cases":12,"persistent_worker_uses":uses,"startup_ns":startup,
+            "drain_ns":drain,"waves":rows,
+            "mean_dispatch_ns_by_active_workers":{n:sum(x["elapsed_ns"] for x in rows if x["active"]==n)/6 for n in (1,2,3)},
+            "scope":"Dispatch includes wake and completion polling; execution envelope excludes polling. Test-only worker policy."}
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("milestone", type=int, choices=sorted(FINAL))
     p.add_argument("stdout", type=Path)
     p.add_argument("stderr", type=Path)
     p.add_argument("--json", type=Path, help="optional new report file (never overwrites input)")
+    p.add_argument("--build-sha", help="expected M2c23 build commit (optional)")
     a = p.parse_args()
+    if a.build_sha is not None and (a.milestone != 23 or not re.fullmatch(r"[0-9a-f]{40}",a.build_sha)):
+        p.error("--build-sha requires milestone 23 and a 40-character lowercase Git SHA")
     try:
         if a.stdout.resolve() == a.stderr.resolve():
             p.error("stdout and stderr must be different files")
-        result = validate(a.milestone, a.stdout.read_bytes(), a.stderr.read_bytes())
+        result = validate(a.milestone, a.stdout.read_bytes(), a.stderr.read_bytes(), a.build_sha)
         report = json.dumps(result, indent=2) + "\n"
         if a.json:
             with a.json.open("x", encoding="utf-8") as f:

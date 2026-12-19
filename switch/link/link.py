@@ -24,6 +24,7 @@ p.add_argument("--taskset-spu-wake",action="store_true")
 p.add_argument("--compute",action="store_true")
 p.add_argument("--compute-scale",action="store_true")
 p.add_argument("--compute-mixed",action="store_true")
+p.add_argument("--bulk",action="store_true")
 a=p.parse_args()
 if a.scheduler and not a.boot:p.error("--scheduler requires --boot")
 if a.checked_hle and not a.boot:p.error("--checked-hle requires --boot")
@@ -39,9 +40,11 @@ if a.taskset_parked and not a.taskset_pool:p.error("--taskset-parked requires --
 if a.taskset_ppu_wake and not a.taskset_parked:p.error("--taskset-ppu-wake requires --taskset-parked")
 if a.taskset_ppu_lifted and not a.taskset_ppu_wake:p.error("--taskset-ppu-lifted requires --taskset-ppu-wake")
 if a.taskset_spu_wake and not a.taskset_ppu_lifted:p.error("--taskset-spu-wake requires --taskset-ppu-lifted")
-if a.compute and (not a.taskset_ppu_lifted or a.taskset_spu_wake):p.error("--compute requires --taskset-ppu-lifted and excludes --taskset-spu-wake")
+if a.compute and not a.taskset_ppu_lifted:p.error("--compute requires --taskset-ppu-lifted")
+if a.compute and a.taskset_spu_wake and not a.bulk:p.error("combined SPU wake and compute requires --bulk")
 if a.compute_scale and not a.compute:p.error("--compute-scale requires --compute")
 if a.compute_mixed and not a.compute_scale:p.error("--compute-mixed requires --compute-scale")
+if a.bulk and (not a.compute_mixed or not a.taskset_spu_wake):p.error("--bulk requires --compute-mixed and --taskset-spu-wake")
 root=a.root.resolve();base=a.baseline.resolve();out=a.out.resolve()
 out.mkdir(parents=True,exist_ok=True)
 repo=pathlib.Path(__file__).resolve().parents[2]
@@ -82,6 +85,10 @@ if a.taskset_spu_wake:common += ["-DNX_TASKSET_SPU_WAKE_DIAGNOSTIC=1"]
 if a.compute:common += ["-DNX_COMPUTE_DIAGNOSTIC=1"]
 if a.compute_scale:common += ["-DNX_COMPUTE_SCALE_DIAGNOSTIC=1"]
 if a.compute_mixed:common += ["-DNX_COMPUTE_MIXED_DIAGNOSTIC=1"]
+if a.bulk:
+    build_sha=os.environ.get("GITHUB_SHA","local")
+    assert build_sha=="local" or re.fullmatch(r"[0-9a-f]{40}",build_sha)
+    common += ["-DNX_BULK_DIAGNOSTIC=1",'-DNX_BULK_BUILD_SHA="'+build_sha+'"']
 # Match the upstream non-split, no-decrypt, no optional renderer/media/UPnP
 # source collection. Platform-dependent failures are intentionally reported.
 paths=set()
